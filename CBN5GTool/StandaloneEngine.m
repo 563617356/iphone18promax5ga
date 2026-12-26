@@ -128,63 +128,210 @@ static void SA_GrantUpTree(NSString *path) {
     }
 }
 
-// 原地截断写入（不用 rename，不要求父目录可写；拒绝软链/非普通文件）
+// 前向声明：SA_PrepareDirWritable 定义于后文
+static BOOL SA_PrepareDirWritable(NSString *dir, NSMutableArray<NSString *> *createdDirs, NSString **errOut);
+
+// 生成文件权限诊断信息（便于定位 root 属主文件导致的 EACCES）
+static NSString *SA_PermDiag(NSString *path) {
+    struct stat st;
+    unsigned int fuid = 99999, fgid = 99999, fmode = 0, fflags = 0;
+    if (SA_Lstat(path, &st)) {
+        fuid = (unsigned int)st.st_uid;
+        fgid = (unsigned int)st.st_gid;
+        fmode = (unsigned int)(st.st_mode & 0777);
+        fflags = (unsigned int)st.st_flags;
+    }
+    return [NSString stringWithFormat:@"[文件uid=%u 权限=%03o flags=0x%x 当前进程uid=%u]", fuid, fmode, fflags, (unsigned int)geteuid()];
+}
+
+// 底层通用写文件：优先原地覆写（行为与旧版一致）；若因文件属主/权限返回 EACCES/EPERM，
+// 自动改用「同目录临时文件写入 + rename 原子替换」，绕过 root 属主只读文件的限制。
+// 安全红线：绝不写入软链/非普通文件；同目录建临时文件保证同文件系统原子替换；失败自动清理临时文件，原文件保持原样。
 static BOOL SA_WriteInPlace(NSString *path, NSData *data, NSString **errOut) {
+    if (!data) {
+        if (errOut) *errOut = SA_MakeError([NSString stringWithFormat:@"写入数据为空: %@", path]);
+        return NO;
+    }
     struct stat st;
     BOOL exists = SA_Lstat(path, &st);
     if (exists && !S_ISREG(st.st_mode)) {
         if (errOut) *errOut = [NSString stringWithFormat:@"拒绝写入非普通文件（可能为软链）: %@", path];
         return NO;
     }
-    SA_GrantUpTree([path stringByDeletingLastPathComponent]);
+    NSString *parentDir = [path stringByDeletingLastPathComponent];
+    SA_GrantUpTree(parentDir);
+    wq_grant(parentDir);
     wq_grant(path);
 
-    int fd = open(path.fileSystemRepresentation, O_WRONLY | O_CREAT | O_NOFOLLOW | O_CLOEXEC, 0644);
+    const char *cpath = path.fileSystemRepresentation;
+
+    // 辅助宏：将已打开 fd 写满并校验（成功返回 YES，失败 close 并设置 *errOut）
+    // 说明：为保持旧版原地写语义，此处内联展开写入流程
+
+    // ── 第一级：原地截断写入 ──
+    int fd = open(cpath, O_WRONLY | O_CREAT | O_NOFOLLOW | O_CLOEXEC, 0644);
     if (fd < 0 && (errno == EPERM || errno == EACCES)) {
-        wq_grant([path stringByDeletingLastPathComponent]);
+        wq_grant(parentDir);
         wq_grant(path);
-        fd = open(path.fileSystemRepresentation, O_WRONLY | O_CREAT | O_NOFOLLOW | O_CLOEXEC, 0644);
-    }
-    if (fd < 0) {
-        int e = errno;
-        if (errOut) *errOut = [NSString stringWithFormat:@"open 失败 %@: %@", path, SA_ErrStr(e)];
-        return NO;
+        fd = open(cpath, O_WRONLY | O_CREAT | O_NOFOLLOW | O_CLOEXEC, 0644);
     }
 
-    if (ftruncate(fd, 0) != 0) {
-        int e = errno; close(fd);
-        if (errOut) *errOut = [NSString stringWithFormat:@"ftruncate 失败 %@: %@", path, SA_ErrStr(e)];
-        return NO;
-    }
-    if (lseek(fd, 0, SEEK_SET) < 0) {
-        int e = errno; close(fd);
-        if (errOut) *errOut = [NSString stringWithFormat:@"lseek 失败 %@: %@", path, SA_ErrStr(e)];
-        return NO;
-    }
-
-    const uint8_t *p = (const uint8_t *)data.bytes;
-    NSUInteger total = data.length, off = 0;
-    while (off < total) {
-        ssize_t w = write(fd, p + off, total - off);
-        if (w < 0) {
-            if (errno == EINTR) continue;
-            int e = errno; close(fd);
-            if (errOut) *errOut = [NSString stringWithFormat:@"write 失败 %@: %@", path, SA_ErrStr(e)];
+    if (fd >= 0) {
+        BOOL wOk = YES;
+        int wErr = 0;
+        NSString *stage = @"";
+        if (ftruncate(fd, 0) != 0) { wOk = NO; wErr = errno; stage = @"ftruncate 失败"; }
+        if (wOk && lseek(fd, 0, SEEK_SET) < 0) { wOk = NO; wErr = errno; stage = @"lseek 失败"; }
+        const uint8_t *p = (const uint8_t *)data.bytes;
+        NSUInteger total = data.length, off = 0;
+        while (wOk && off < total) {
+            ssize_t w = write(fd, p + off, total - off);
+            if (w < 0) {
+                if (errno == EINTR) continue;
+                wOk = NO; wErr = errno; stage = @"write 失败";
+                break;
+            }
+            off += (NSUInteger)w;
+        }
+        if (wOk) fsync(fd);
+        close(fd);
+        if (wOk) {
+            chmod(cpath, 0644);
+            NSData *readBack = [NSData dataWithContentsOfFile:path];
+            if (readBack && [SA_SHA256Hex(readBack) isEqualToString:SA_SHA256Hex(data)]) {
+                return YES;
+            }
+            stage = @"写后读回哈希不一致";
+            wErr = EIO;
+            wOk = NO;
+        }
+        // 原地写中途失败：不盲走 rename，如实返回（若是 EACCES/EPERM 继续走下面的原子替换兜底）
+        if (wErr != EACCES && wErr != EPERM) {
+            if (errOut) *errOut = [NSString stringWithFormat:@"%@ %@: %@ %@", stage, path, SA_ErrStr(wErr), SA_PermDiag(path)];
             return NO;
         }
-        off += (NSUInteger)w;
+    } else {
+        int e0 = errno;
+        if (e0 != EACCES && e0 != EPERM) {
+            if (errOut) *errOut = [NSString stringWithFormat:@"open 失败 %@: %@ %@", path, SA_ErrStr(e0), SA_PermDiag(path)];
+            return NO;
+        }
     }
-    fsync(fd);
-    close(fd);
-    chmod(path.fileSystemRepresentation, 0644);
 
-    // 读回比对哈希
-    NSData *readBack = [NSData dataWithContentsOfFile:path];
-    if (!readBack || ![SA_SHA256Hex(readBack) isEqualToString:SA_SHA256Hex(data)]) {
-        if (errOut) *errOut = [NSString stringWithFormat:@"写后读回哈希不一致: %@", path];
+    // ── 第二级兜底：仅对已存在的普通文件（非软链），走同目录临时文件 + rename 原子替换 ──
+    // 触发场景：目标文件属主为 root（0644/0600/0444）导致 mobile 进程 open(O_WRONLY) 报 EACCES。
+    // Unix 下只要父目录可写且无粘滞位限制，rename 可直接替换目标文件，新文件属主自动为当前进程(mobile)。
+    if (exists) {
+        // 先尝试轻量解锁（若当前进程恰好是属主则无需替换 inode）
+        struct stat stNow;
+        if (SA_Lstat(path, &stNow) && S_ISREG(st.st_mode)) {
+            if (stNow.st_flags & UF_IMMUT) chflags(cpath, stNow.st_flags & ~UF_IMMUT);
+            if ((stNow.st_mode & 0200) == 0) chmod(cpath, 0644);
+        }
+        int fd2 = open(cpath, O_WRONLY | O_TRUNC | O_NOFOLLOW | O_CLOEXEC, 0644);
+        if (fd2 >= 0) {
+            BOOL w2 = (ftruncate(fd2, 0) == 0);
+            const uint8_t *p = (const uint8_t *)data.bytes;
+            NSUInteger total = data.length, off = 0;
+            while (w2 && off < total) {
+                ssize_t w = write(fd2, p + off, total - off);
+                if (w < 0) { if (errno == EINTR) continue; w2 = NO; break; }
+                off += (NSUInteger)w;
+            }
+            if (w2) fsync(fd2);
+            close(fd2);
+            if (w2) {
+                chmod(cpath, 0644);
+                NSData *rb = [NSData dataWithContentsOfFile:path];
+                if (rb && [SA_SHA256Hex(rb) isEqualToString:SA_SHA256Hex(data)]) return YES;
+            }
+        }
+
+        // 正式走临时文件原子替换
+        struct stat stBefore;
+        if (!SA_Lstat(path, &stBefore) || !S_ISREG(stBefore.st_mode)) {
+            if (errOut) *errOut = [NSString stringWithFormat:@"目标已变为非普通文件，中止替换: %@ %@", path, SA_PermDiag(path)];
+            return NO;
+        }
+        SA_PrepareDirWritable(parentDir, nil, nil);
+        SA_GrantUpTree(parentDir);
+        wq_grant(parentDir);
+
+        NSString *baseName = path.lastPathComponent ?: @"file";
+        NSString *tmpPath = [parentDir stringByAppendingPathComponent:[NSString stringWithFormat:@".%@.wtmp.XXXXXX", baseName]];
+        char *tmpCStr = strdup(tmpPath.fileSystemRepresentation);
+        if (!tmpCStr) {
+            if (errOut) *errOut = SA_MakeError([NSString stringWithFormat:@"内存不足，无法替换 %@", path]);
+            return NO;
+        }
+        int tfd = mkstemp(tmpCStr);
+        if (tfd < 0) {
+            int te = errno;
+            free(tmpCStr);
+            if (errOut) *errOut = [NSString stringWithFormat:@"创建临时文件失败 %@: %@ %@", parentDir, SA_ErrStr(te), SA_PermDiag(path)];
+            return NO;
+        }
+        NSString *realTmp = [NSString stringWithUTF8String:tmpCStr];
+        free(tmpCStr);
+        wq_grant(realTmp);
+
+        BOOL tOk = YES;
+        int tErr = 0;
+        NSString *tStage = @"write";
+        const uint8_t *tp = (const uint8_t *)data.bytes;
+        NSUInteger tTotal = data.length, tOff = 0;
+        while (tOff < tTotal) {
+            ssize_t w = write(tfd, tp + tOff, tTotal - tOff);
+            if (w < 0) {
+                if (errno == EINTR) continue;
+                tOk = NO; tErr = errno; break;
+            }
+            tOff += (NSUInteger)w;
+        }
+        if (tOk && fchmod(tfd, 0644) != 0) { /* 权限设置失败不致命，rename 后再 chmod */ }
+        if (tOk) fsync(tfd);
+        close(tfd);
+        tfd = -1;
+
+        if (tOk) {
+            // 保留原普通权限位（确保至少 0644 可读）并清掉用户锁
+            chflags(realTmp.fileSystemRepresentation, 0);
+            chmod(realTmp.fileSystemRepresentation, 0644);
+            // 若 rename 因目标文件 uchg 被拒，先对目标清 uchg 再重试一次
+            wq_grant(realTmp);
+            wq_grant(parentDir);
+            if (rename(realTmp.fileSystemRepresentation, cpath) != 0) {
+                int re1 = errno;
+                if (re1 == EPERM || re1 == EACCES || re1 == EBUSY) {
+                    struct stat stT;
+                    if (SA_Lstat(path, &stT)) {
+                        chflags(cpath, stT.st_flags & ~UF_IMMUT);
+                        wq_grant(path);
+                    }
+                }
+                if (rename(realTmp.fileSystemRepresentation, cpath) != 0) {
+                    tOk = NO; tErr = errno; tStage = @"原子替换 rename 失败";
+                }
+            }
+        }
+        if (tOk) {
+            chmod(cpath, 0644);
+            chown(cpath, 501, 501); // 已是属主时忽略权限错误
+            NSData *rb = [NSData dataWithContentsOfFile:path];
+            if (rb && [SA_SHA256Hex(rb) isEqualToString:SA_SHA256Hex(data)]) {
+                return YES;
+            }
+            tOk = NO; tErr = EIO; tStage = @"替换后读回哈希不一致";
+        }
+
+        // 兜底也失败：清理临时文件，原文件未被原地截断破坏
+        unlink(realTmp.fileSystemRepresentation);
+        if (errOut) *errOut = [NSString stringWithFormat:@"%@ %@: %@ %@", tStage, path, SA_ErrStr(tErr), SA_PermDiag(path)];
         return NO;
     }
-    return YES;
+
+    if (errOut) *errOut = [NSString stringWithFormat:@"open 失败 %@: Permission denied %@ (非原地权限问题)", path, SA_PermDiag(path)];
+    return NO;
 }
 
 // 准备目录可写（去 uchg、0755、必要时 mkdir）。createdDirs 记录新建的目录用于回滚 rmdir
@@ -2027,7 +2174,7 @@ static BOOL SA_CopyDirTree(NSString *src, NSString *dst, NSMutableArray<NSString
     }
 }
 
-// 单卡隔离恢复（v1.3.1）：只还原本卡的 4 条软链（不含共享的 CarrierDefault.bundle）、本运营商 Overlay 与本运营商 PRI 素材，
+// 单卡隔离恢复（v1.3.2）：只还原本卡的 4 条软链（不含共享的 CarrierDefault.bundle）、本运营商 Overlay 与本运营商 PRI 素材，
 // 严格不触碰另一张卡的软链与配置内容。合并各历史快照里属于本卡/本运营商的最早写入前记录，再复用统一回滚器精确还原。
 - (BOOL)restoreForSlot:(NSString *)slot carrierType:(NSString *)type error:(NSError **)error {
     NSLock *opLockRef = _opLock;
@@ -2699,7 +2846,7 @@ static BOOL SA_SafeSymlink(NSString *linkPath, NSString *targetPath, NSString **
     uname(&un);
     NSDateFormatter *df = [[NSDateFormatter alloc] init];
     df.dateFormat = @"yyyy-MM-dd HH:mm:ss";
-    [r appendFormat:@"══ 运营商5GA助手 1.3.1 明文深度体检报告 ══\n"];
+    [r appendFormat:@"══ 运营商5GA助手 1.3.2 明文深度体检报告 ══\n"];
     [r appendFormat:@"时间：%@\n设备硬件代号：%s\n系统目录提权：%@\n\n",
         [df stringFromDate:[NSDate date]], un.machine, granted ? @"已申请基础授权（成功）" : @"未提权/基础授权未通过"];
 

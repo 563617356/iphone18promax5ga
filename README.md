@@ -7,8 +7,13 @@
 - **适用前提**：美版**有锁**机器仍需配合原有可用的卡贴/解锁环境，**本工具不破解运营商网络锁**。
 
 ## 未签名安装包下载
-直接下载仓库内 `packages/Operator5GA_1.3.1_unsigned.ipa`（纯未签名，不包含任何开发者证书/描述文件）：
-- 浏览器打开：[Operator5GA_1.3.1_unsigned.ipa](https://github.com/biglod/iphone18promax5ga/raw/refs/heads/main/packages/Operator5GA_1.3.1_unsigned.ipa)
+直接下载仓库内 `packages/Operator5GA_1.3.2_unsigned.ipa`（纯未签名，不包含任何开发者证书/描述文件）：
+- 浏览器打开：[Operator5GA_1.3.2_unsigned.ipa](https://github.com/biglod/iphone18promax5ga/raw/refs/heads/main/packages/Operator5GA_1.3.2_unsigned.ipa)
+- Releases 备用下载：[Operator5GA_1.3.2_unsigned.ipa（Release）](https://github.com/biglod/iphone18promax5ga/releases/latest/download/Operator5GA_1.3.2_unsigned.ipa)
+
+### v1.3.2 更新说明
+- 修复部分设备因系统原生 Overlay 文件属主为 `root` 导致写入时报 `open ... Permission denied (errno 13)` 而中止的问题：新增同目录临时文件写入后原子替换（`rename`）兜底，保留写前完整快照与失败自动回滚。
+- 写入异常提示中附带文件属主、权限位与当前进程身份，便于快速定位权限问题。
 - 请使用爱思助手 Apple ID 签名、AltStore / SideStore 等方式**使用你自己的账号自签**后安装。
 - 请勿下载或使用他人证书代签的安装包（个人证书绑定设备 UDID，他人代签包既装不上也可能被篡改，并涉及隐私泄露）。
 
@@ -23,7 +28,7 @@
 许多旧工具（基于 CarrierLab / LockIPCC 思路）虽已能触发部分 5G 参数，但因缺乏完整的国内运营商 IMS 信令参数适配，IMS 注册与 IPv6 承载协商异常，常表现为开关飞行模式闪现一下 5G 后掉回 4G。本工具通过完整官方配置与官方 PRI 对齐大幅改善驻留稳定性。
 
 ## 使用方法
-1. 用你自己的 Apple ID 自签 `packages/Operator5GA_1.3.1_unsigned.ipa` 并安装（证书 7 天有效足够完成写入）。
+1. 用你自己的 Apple ID 自签 `packages/Operator5GA_1.3.2_unsigned.ipa` 并安装（证书 7 天有效足够完成写入）。
 2. 打开 App（纯本地运行，无任何联网上报），主页自动识别卡 1 / 卡 2 运营商。
 3. 点击对应卡片 **「开启 5G/5GA」**，工具会在写入前自动备份原配置并显示进度。
 4. 写入成功后 **手动关机再开机**（滑动关机，等屏幕全黑约 10 秒后再按电源键开机）。
