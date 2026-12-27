@@ -26,8 +26,8 @@ concurrency:
 
 jobs:
   build:
-    # Intel (x86_64) macOS runner: no Apple Silicon queue, cross-compiles arm64 iOS binary fine
-    runs-on: macos-15-intel
+    # Intel (x86_64) macOS runner: shorter queue than Apple Silicon, cross-compiles arm64 iOS binary fine
+    runs-on: macos-26-intel
     steps:
       - name: Checkout
         uses: actions/checkout@v4
