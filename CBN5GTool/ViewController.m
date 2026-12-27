@@ -386,7 +386,7 @@ static UIButton *MKBtn(NSString *title, UIColor *bg, UIColor *fg, CGFloat radius
 
 - (void)viewDidLoad {
     [super viewDidLoad];
-    CBNTraceLog(@"ViewController v1.3.3 clean UI viewDidLoad enter");
+    CBNTraceLog(@"ViewController v1.3.4 clean UI viewDidLoad enter");
     self.title = @"5GA 助手";
     self.view.backgroundColor = CBNBg();
     self.view.overrideUserInterfaceStyle = UIUserInterfaceStyleLight;
@@ -615,7 +615,7 @@ static UIButton *MKBtn(NSString *title, UIColor *bg, UIColor *fg, CGFloat radius
     [bLogs addTarget:self action:@selector(onOpenLogs) forControlEvents:UIControlEventTouchUpInside];
     [_rootStack addArrangedSubview:bLogs];
 
-    UILabel *ver = MKLabel(@"v1.3.3 · 支持移动 / 广电 / 联通 / 电信", 12, UIFontWeightRegular, [UIColor colorWithWhite:0.62 alpha:1]);
+    UILabel *ver = MKLabel(@"v1.3.4 · 支持移动 / 广电 / 联通 / 电信", 12, UIFontWeightRegular, [UIColor colorWithWhite:0.62 alpha:1]);
     ver.textAlignment = NSTextAlignmentCenter;
     [_rootStack addArrangedSubview:ver];
 }
@@ -629,7 +629,7 @@ static UIButton *MKBtn(NSString *title, UIColor *bg, UIColor *fg, CGFloat radius
     // 顶行：卡 X 标签 + 运营商名 + 更改
     UIView *headRow = [[UIView alloc] init];
     headRow.translatesAutoresizingMaskIntoConstraints = NO;
-    [headRow.heightAnchor constraintEqualToConstant:32].active = YES;
+    [headRow.heightAnchor constraintEqualToConstant:38].active = YES;
 
     UILabel *slotBadge = MKLabel([NSString stringWithFormat:@"卡 %@", slot], 14, UIFontWeightSemibold, CBNBlue());
     slotBadge.backgroundColor = [UIColor colorWithRed:0.91 green:0.95 blue:1.0 alpha:1];
@@ -644,9 +644,14 @@ static UIButton *MKBtn(NSString *title, UIColor *bg, UIColor *fg, CGFloat radius
     box.titleLabel = titleL;
 
     UIButton *chg = [UIButton buttonWithType:UIButtonTypeSystem];
-    [chg setTitle:@"更改" forState:UIControlStateNormal];
-    chg.titleLabel.font = [UIFont systemFontOfSize:13 weight:UIFontWeightMedium];
-    [chg setTitleColor:CBNSub() forState:UIControlStateNormal];
+    [chg setTitle:@"更改 ▾" forState:UIControlStateNormal];
+    chg.titleLabel.font = [UIFont systemFontOfSize:15 weight:UIFontWeightSemibold];
+    [chg setTitleColor:CBNBlue() forState:UIControlStateNormal];
+    chg.backgroundColor = [UIColor colorWithRed:0.88 green:0.93 blue:1.0 alpha:1.0];
+    chg.layer.cornerRadius = 10;
+    chg.layer.borderWidth = 0.8;
+    chg.layer.borderColor = [UIColor colorWithRed:0.35 green:0.58 blue:0.96 alpha:1.0].CGColor;
+    chg.contentEdgeInsets = UIEdgeInsetsMake(4, 14, 4, 14);
     chg.tag = [slot isEqualToString:@"1"] ? 101 : 102;
     [chg addTarget:self action:@selector(onChangeCarrier:) forControlEvents:UIControlEventTouchUpInside];
     chg.translatesAutoresizingMaskIntoConstraints = NO;
@@ -863,7 +868,7 @@ static UIButton *MKBtn(NSString *title, UIColor *bg, UIColor *fg, CGFloat radius
     NSString *curPlmn = [[NSUserDefaults standardUserDefaults] stringForKey:[NSString stringWithFormat:@"plmn_pref_%@", slot]] ?: @"auto";
     NSString *cType = [eng normalizeCarrierType:[self manualTypeForSlot:slot] forSlot:slot];
     UIAlertController *a = [UIAlertController alertControllerWithTitle:@"选择 PLMN 归属域（影响打电话 IMS 注册）"
-                                                              message:@"默认“自动”由系统按 SIM 卡真实 IMSI 匹配。若开启后能上网但打不了电话，可切换 PLMN 写入后重启测试。"
+                                                              message:@"默认“自动”由系统按 SIM 卡真实 IMSI 匹配。查 PLMN：拨号键盘输入 *3001#12345#* 后拨打，在场测页查看 MCC+MNC（如 46009）。若打不了电话可切换 PLMN 写入后重启测试。"
                                                        preferredStyle:UIAlertControllerStyleActionSheet];
     __weak typeof(self) ws = self;
 
@@ -909,7 +914,7 @@ static UIButton *MKBtn(NSString *title, UIColor *bg, UIColor *fg, CGFloat radius
             // 若选了具体 PLMN 且当前手动指定了另一家运营商，联动把运营商改到对应家（自动识别时不动 manualType，因该码本身会被 auto 识别）
             NSString *mType = [s manualTypeForSlot:slot];
             NSString *curTypeNow = [s->eng normalizeCarrierType:mType forSlot:slot];
-            if (![val isEqualToString:@"auto"] && [(NSString *)e[2] length] > 0 && [mType length] && ![curTypeNow isEqualToString:e[2]]) {
+            if (![val isEqualToString:@"auto"] && [(NSString *)e[2] length] > 0 && ![curTypeNow isEqualToString:e[2]]) {
                 [s setManualType:e[2] forSlot:slot];
             }
             [[NSUserDefaults standardUserDefaults] synchronize];
@@ -1040,10 +1045,10 @@ static UIButton *MKBtn(NSString *title, UIColor *bg, UIColor *fg, CGFloat radius
                 [ws finishBusyAndRefresh];
                 if (ok) {
                     [ws showAlert:[NSString stringWithFormat:@"卡 %@ 写入成功 ✅", slot]
-                              msg:@"5G/5GA 官方配置已写入并锁定。\n\n下一步：请【手动关机再开机】（长按电源键+音量键滑动关机，等屏幕全黑 10 秒后再按电源键开机）。开机后等待约 1 分钟看信号栏。\n\n若只有 5G 没出 5GA，可查看「问题指南」。"];
+                              msg:@"5G/5GA 官方配置已写入并锁定。\n\n下一步：请【手动关机再开机】（长按电源键+音量键滑动关机，等屏幕全黑 10 秒后再按电源键开机）。开机后等待约 1 分钟，并到「设置 → 蜂窝网络 → 对应卡 → 语音与数据」确认「独立 5G」开关已打开。\n\n若仍有问题可查看「问题指南」自助排查。"];
                 } else {
                     [ws showAlert:@"写入未完成"
-                              msg:[NSString stringWithFormat:@"具体原因：%@\n\n如显示已自动恢复原状，则手机配置未被改坏。请插数据线保持连接，把情况发给作者读取日志排查。", reason.length ? reason : @"未知原因"]];
+                              msg:[NSString stringWithFormat:@"具体原因：%@\n\n如显示已自动恢复原状，则手机配置未被改坏。请先确认签名与提权环境正常、保持 App 在前台亮屏后重试；也可按「问题指南」第 9 条导出日志发给 AI 或作者分析。", reason.length ? reason : @"未知原因"]];
                 }
             });
         } @catch (NSException *ex) {
@@ -1146,35 +1151,50 @@ static UIButton *MKBtn(NSString *title, UIColor *bg, UIColor *fg, CGFloat radius
     NSString *g = @"# 问题指南\n\n"
         "## 1. 点「开启 5G/5GA」后必做的一步\n"
         "写入完成后必须【手动关机再开机】：长按电源键+音量键，滑动关机；等屏幕完全变黑约 10 秒后，再按电源键开机。\n"
-        "只开关飞行模式或重启 SIM 卡不会重读运营商 PRI，往往不生效或很快掉回 4G。\n\n"
-        "## 2. 开机后信号栏怎么设置？\n"
-        "打开「设置 → 蜂窝网络 → 点对应的那张卡 → 蜂窝数据选项（语音与数据）」，选择「启用 5G」或「自动 5G」。\n"
+        "只开关飞行模式或重启 SIM 卡不会重读运营商配置，往往不生效或很快掉回 4G。\n\n"
+        "## 2. 开机后信号栏怎么设置？（含「独立 5G」开关）\n"
+        "打开「设置 → 蜂窝网络 → 点对应的那张卡 → 蜂窝数据选项（语音与数据）」，选择「启用 5G」，并把页面里的「独立 5G」开关打开（本版已默认让该开关显示出来；「独立 5G 语音」开关也已显示，保持开启即可）。\n"
         "开机后请给手机 1～2 分钟完成网络注册，再看右上角图标。\n\n"
-        "## 3. 有 5G 但没有 5GA，或者显示 5G 后掉回 4G？\n"
-        "• 5GA（5G-Advanced）需要当地基站开通对应运营商的 5GA 频段（例如移动 n41 / n79 多载波聚合）且信号条件良好。如果所在地只有普通 5G 覆盖，显示 5G 属于正常现象。\n"
-        "• 如果开启了却持续掉回 4G：先确认做过完整关机重启；然后在「语音与数据」里切换一次「启用 5G」。\n\n"
+        "## 3. 联通/电信没有独立 5G（SA）？或没有 5GA、掉回 4G？\n"
+        "• 先确认开关：苹果官方配置默认隐藏「独立 5G」开关，本版开启时已把开关设为显示。请去上面第 2 条的位置确认「独立 5G」开关处于打开状态（不要手动关掉它）。\n"
+        "• 开关打开了仍只有 4G 或普通 5G（NSA）：最常见原因是【卡贴当前处于 TMSI 解锁模式】。TMSI 模式借道激活，运营商核心网只允许 4G 和非独立 5G（NSA），做不了独立 5G（SA）鉴权。请进「设置 → 蜂窝网络 → SIM 卡应用程序」（卡贴菜单）查看当前解锁模式，若卡贴支持，切换为 IMSI 解锁或 QPE（或卡贴说明中支持 SA 的模式）重新解锁后再试。\n"
+        "• 5GA（5G-Advanced）还需当地基站开通对应运营商的 5GA 频段（例如移动 n41 / n79 多载波聚合）且信号良好；当地只有普通 5G 覆盖时显示 5G 属正常。联通/电信 SA 也受当地基站与核心网策略影响。\n\n"
         "## 4. 某张卡突然「无服务」怎么办？\n"
         "• 第一步：设置 → 蜂窝网络 → 点那张卡 → 关闭再打开「启用此号码」。\n"
-        "• 第二步：设置 → 蜂窝网络 → SIM 卡应用程序（卡贴菜单）→ 点一次「重启 SIM 卡」，等待 10～20 秒。\n"
-        "• 仍不行：回来点对应卡片的「恢复配置」，关机重启还原官方配置。\n\n"
-        "## 5. 能上网但打不了电话（VoLTE / VoNR）怎么办？\n"
-        "• 原理：上网和打电话是两套通道。打电话需要先注册到运营商的 IMS 语音核心网，IMS 归属域与 PLMN（如联通 46001/46009、移动 46000/46002/46008）绑定。若写入的 IMS 归属域与你 SIM 卡真实归属不一致，就会出现能上网但打不了电话。\n"
-        "• 解决办法：先点本卡右上角「更改」→「PLMN 归属域」。默认选「自动」（由系统按 SIM 卡真实 IMSI 匹配，多数卡适用）；若仍打不了，手动切换具体 PLMN（例如 46009 与 46001 互换测试，移动换 46002 / 46008 / 46000），选好后点「开启 5G/5GA」重新写入，再【关机重启】测试通话。\n"
-        "• 也请确认：该号码本身已开通 VoLTE 高清通话业务，卡贴解锁处于正常状态。\n\n"
+        "• 第二步：若进卡贴菜单操作无反应，先点本卡「恢复配置」解除目录防回写锁，再进「设置 → 蜂窝网络 → SIM 卡应用程序」点一次「重启 SIM 卡」，等 10～20 秒。\n"
+        "• 仍不行：重启手机让系统还原网络状态。\n\n"
+        "## 5. 能上网但打不了电话（VoLTE / PLMN）怎么办？\n"
+        "• 原理：上网走数据 APN，打电话需注册到运营商 IMS 语音网（归属域与 PLMN 绑定，如联通 46001/46009、移动 46000/46002）。PLMN 不匹配会导致能上网但打不了电话。\n"
+        "• 怎么查自己的 PLMN：打开拨号键盘输入 *3001#12345#* 并拨打，进入场测（Field Test）页面，找到 MCC+MNC（或 RPLMN / PLMN）字段，连起来就是 5 位 PLMN 码（如 46009）。双卡用户请确认场测里选的是对应那张卡（或先只插这一张卡查看最准）。\n"
+        "• 切换方法：点本卡右上角蓝色「更改 ▾」→「PLMN 归属域」。先试「自动」（由系统按 SIM 匹配），不行再手动换具体 PLMN（如 46009 与 46001 互换、移动换 46002 / 46008 / 46000），选好后重新点「开启 5G/5GA」写入并【关机重启】。\n"
+        "• 注意：若 SIM 卡内置了 ISIM 身份模块或受卡贴语音策略限制，改 PLMN 可能不生效；也请确认号码已开通 VoLTE 高清通话。\n\n"
         "## 6. 四家运营商方案与安全说明\n"
         "• 广电：沿用已验证的官方 6.2.162 PRI + 广电官方配置流程。\n"
-        "• 移动 / 联通 / 电信：统一使用各运营商官方 74.0.2 完整参数（保留官方 IMS 信令参数），写入官方配套 PRI，73.0 与 74.0.2 保持一致，且保持原生运营商包软链指向。\n"
+        "• 移动 / 联通 / 电信：使用各运营商官方 74.0.2 完整参数（保留官方 IMS 信令参数与原生包软链），默认显示「独立 5G」开关，并支持手动 PLMN 归属域。\n"
         "• 所有写入前都会自动备份原文件；任何一步写入失败会自动回滚到写入前状态。\n"
-        "• 「恢复配置」只还原当前这一张卡的软链与配置文件，不会把另一张卡的配置内容回滚掉（公共目录写入权限会恢复原生状态）。\n\n"
+        "• 「恢复配置」只还原当前这一张卡的软链与配置文件，不会把另一张卡的配置内容回滚掉。\n\n"
         "## 7. 卡贴菜单改不动配置？\n"
-        "开启后会开启目录防回写锁（防止系统 OTA 把 5GA 刷掉）。如果要用卡贴菜单切运营商或重新解锁，先在本 App 对那张卡点「恢复配置」，再进卡贴菜单操作。\n\n"
+        "开启后会开启目录防回写锁（防止系统把 5GA 配置刷掉）。如果要用卡贴菜单切运营商、切解锁模式或重新解锁，先在本 App 对那张卡点「恢复配置」，再进卡贴菜单操作。\n\n"
         "## 8. 签名到期了，5GA 会失效吗？\n"
-        "不会。配置已经写进手机系统运营商目录，App 过期打不开也不影响 5G/5GA。只有想重新写入或恢复时，才需要用新签名重新安装（同包名覆盖安装，原备份不丢）。\n\n"
-        "## 9. 怎么用数据线连电脑把日志发给作者？\n"
-        "1. 数据线连接手机与电脑，手机上点「信任此电脑」。\n"
-        "2. 把本 App 打开放在前台（屏幕保持点亮，不要切后台）。App 会把每一步写入日志实时写入 engine_log.txt，并响应电脑发来的诊断指令。\n"
-        "3. 告诉作者「已插上线」，作者可直接读取日志与快照文件。\n"
-        "如果不方便插电脑，点右上角「日志 → 复制」，把日志复制发到微信也可以。";
+        "不会。配置已经写进手机系统运营商目录，App 过期打不开也不影响 5G/5GA。只有想重新写入或恢复时，才需要重新签名安装（同包名覆盖安装，原备份不丢）。\n\n"
+        "## 9. 把日志交给 AI 自动分析（手机直接发 / 电脑 AI 自动读取）\n"
+        "方式一：不用电脑，直接在手机上发给 AI（最简单）\n"
+        "1. 回本 App 主页右上角点「日志」→ 点「生成体检」（生成配置体检报告）。\n"
+        "2. 打开 iPhone 自带的「文件」App → 底部「浏览」→「我的 iPhone」→「5GA助手」文件夹（若覆盖安装后仍显示旧名「运营商5GA助手」或「广电5GA助手」，点那个也是同一个）。\n"
+        "3. 长按里面的 deep_diag_latest.txt（体检报告）和 engine_log.txt（运行日志）→ 点「分享」，直接发给你的 AI（如豆包），让 AI 帮你分析失败原因。\n\n"
+        "方式二：数据线连电脑，让你自己的 AI 自动读取与诊断\n"
+        "1. 数据线连接手机与电脑，手机点「信任此电脑」；保持本 App 打开在前台亮屏（不要锁屏或切后台）。\n"
+        "2. 把下面整段提示词复制发给你电脑上的 AI 助手（也可以直接点本页右上角分享按钮把本篇指南发给电脑上的 AI，让它按第 9 条执行）：\n"
+        "【提示词开始】\n"
+        "请通过 USB 帮我读取并分析 iPhone 上「5GA助手」App 的日志，排查 5G/5GA 或通话问题。\n"
+        "1. App 的 Bundle ID 是 com.cbn5g.helper.orbitb7636514。请检查并使用 pymobiledevice3（如未安装请自行安装）通过 house_arrest 访问该 App 的 Documents 目录（例如 python3 -m pymobiledevice3 apps pull com.cbn5g.helper.orbitb7636514 Documents/engine_log.txt ./engine_log.txt），拉取 engine_log.txt（完整运行日志）和 deep_diag_latest.txt（配置体检报告）。\n"
+        "2. App 在前台运行时会每约 1.2 秒轮询 Documents/task.json。你可以写入 JSON 指令后读取 Documents/result.json 获取结果：\n"
+        "- 生成并读取体检报告：{\"id\":\"唯一随机ID\",\"op\":\"diag\",\"grant\":true}（执行后 deep_diag_latest.txt 和 result.json 的 report_text 都会更新）。\n"
+        "- 查询某卡状态：{\"id\":\"唯一随机ID\",\"op\":\"status\",\"slot\":\"1\",\"grant\":true}（slot 填 \"1\" 或 \"2\"）。\n"
+        "- result.json 中除 report_text 外还包含 recent_logs（本次指令新增日志）和 error 字段。\n"
+        "3. 安全边界：未经我明确确认，禁止下发 install 或 restore 写入/恢复类指令（也不要擅自写入 carrier_type 或 plmn 参数覆盖）。只做只读读取和 diag/status 诊断，分析完把原因和建议告诉我，由我手动在手机上操作。\n"
+        "【提示词结束】\n"
+        "如果电脑不方便装工具，也可以直接用方式一，在手机「文件」App 里把两个日志文件发给你手机上的 AI。";
     [self.navigationController pushViewController:[[TextDetailViewController alloc] initWithTitle:@"问题指南" reportText:g] animated:YES];
 }
 

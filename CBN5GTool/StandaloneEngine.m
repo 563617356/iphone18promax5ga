@@ -511,6 +511,8 @@ static BOOL SA_CopyDirTree(NSString *src, NSString *dst, NSMutableArray<NSString
 #pragma mark - StandaloneEngine
 
 @interface StandaloneEngine ()
+@property (nonatomic, copy, nullable) NSString *tmpPlmnOverride; // 仅 USB 单次 install 指令临时生效，不写入持久偏好
+- (NSDictionary *)planOverlayTargetsForCarrierInfo:(NSDictionary *)info logPlan:(BOOL)logPlan;
 @property (nonatomic, assign) BOOL usbTaskRunning;
 @property (nonatomic, strong) NSString *lastUsbTaskId;
 @property (nonatomic, strong) NSTimer *usbTimer;
@@ -970,7 +972,7 @@ static BOOL SA_CopyDirTree(NSString *src, NSString *dst, NSMutableArray<NSString
     NSArray *list = [self mccmncListForCarrierType:type];
     NSString *mccmnc = list.count ? list[0] : simCode;
     if (simCode.length >= 5 && [list containsObject:simCode]) mccmnc = simCode;
-    NSString *plmnPref = [[NSUserDefaults standardUserDefaults] stringForKey:[NSString stringWithFormat:@"plmn_pref_%@", s]] ?: @"auto";
+    NSString *plmnPref = self.tmpPlmnOverride ?: ([[NSUserDefaults standardUserDefaults] stringForKey:[NSString stringWithFormat:@"plmn_pref_%@", s]] ?: @"auto");
     BOOL plmnManual = (plmnPref.length == 5 && [list containsObject:plmnPref]);
     if (plmnManual) mccmnc = plmnPref;
 
@@ -1013,6 +1015,9 @@ static BOOL SA_CopyDirTree(NSString *src, NSString *dst, NSMutableArray<NSString
 }
 
 - (NSDictionary *)planOverlayTargetsForCarrierInfo:(NSDictionary *)info {
+    return [self planOverlayTargetsForCarrierInfo:info logPlan:YES];
+}
+- (NSDictionary *)planOverlayTargetsForCarrierInfo:(NSDictionary *)info logPlan:(BOOL)logPlan {
     NSArray<NSString *> *mccList = info[@"mccmncList"] ?: @[];
     NSString *mcc = info[@"mccmnc"] ?: (mccList.firstObject ?: @"46015");
     BOOL isCBN = [info[@"type"] isEqualToString:@"cbn"];
@@ -1054,7 +1059,7 @@ static BOOL SA_CopyDirTree(NSString *src, NSString *dst, NSMutableArray<NSString
             if (d.count > 5) {
                 baseDict = d;
                 newFileName = [p lastPathComponent];
-                [self log:@"  使用该运营商现有 Overlay %@ 作为底稿（完整保留原 IMS/APN 等参数）", newFileName];
+                if (logPlan) [self log:@"  使用该运营商现有 Overlay %@ 作为底稿（完整保留原 IMS/APN 等参数）", newFileName];
                 break;
             }
         }
@@ -1233,7 +1238,7 @@ static BOOL SA_CopyDirTree(NSString *src, NSString *dst, NSMutableArray<NSString
             NSString *absT = SA_ResolvedLinkAbsPath(lp);
             if (absT.length && [absT hasSuffix:@".plist"]) [candSet addObject:absT];
         }
-        NSString *primaryOv = [self planOverlayTargetsForCarrierInfo:info][@"primary"];
+        NSString *primaryOv = [self planOverlayTargetsForCarrierInfo:info logPlan:NO][@"primary"];
         if (primaryOv.length) [candSet addObject:primaryOv];
 
         wq_grant(kOverlayDir);
@@ -2459,7 +2464,7 @@ static BOOL SA_SafeSymlink(NSString *linkPath, NSString *targetPath, NSString **
     @try {
         NSDictionary *info = [self carrierInfoForSlot:s forcedType:cType];
         NSArray *spec = [self bundledAssetsSpecForCarrierType:cType];
-        [self log:@"══ 开始写入 %@（卡 %@）5G/5GA 专属方案（v1.3.3 官方底稿+PLMN适配版）══", info[@"title"], s];
+        [self log:@"══ 开始写入 %@（卡 %@）5G/5GA 专属方案（v1.3.4 官方底稿+PLMN/SA适配版）══", info[@"title"], s];
 
         if (![@[@"cmcc", @"unicom", @"telecom"] containsObject:cType] || spec.count == 0) {
             if (error) *error = SA_MakeError([NSString stringWithFormat:@"未找到 %@ 的内置官方参数素材，已安全中止（未做任何改动）。", info[@"title"] ?: @"该运营商"]);
@@ -2610,7 +2615,8 @@ static BOOL SA_SafeSymlink(NSString *linkPath, NSString *targetPath, NSString **
         // 第 3 步：写入本运营商官方 PRI 与签名素材（仅作 DerPri 指向载体）
         if (ok) {
             [self reportProgress:2 total:5 title:[NSString stringWithFormat:@"③ 写入%@官方 PRI 与签名", info[@"title"]]];
-            SA_PrepareDirWritable(kCBRoot, nil, &posixErr);
+            NSString *cbRootTmpErr = nil;
+            SA_PrepareDirWritable(kCBRoot, nil, &cbRootTmpErr);
             if (!SA_PrepareDirWritable(priDir, createdDirs, &posixErr)) { ok = NO; failReason = posixErr ?: @"参数目录准备失败"; }
             if (ok && !SA_PrepareDirWritable(sigDir, createdDirs, &posixErr)) { ok = NO; failReason = posixErr ?: @"签名目录准备失败"; }
 
@@ -2722,6 +2728,10 @@ static BOOL SA_SafeSymlink(NSString *linkPath, NSString *targetPath, NSString **
             if (![finalDict[@"DataIndicatorOverrideForNRMmwave"] isKindOfClass:[NSString class]]) {
                 finalDict[@"DataIndicatorOverrideForNRMmwave"] = @"NRCA";
             }
+            // 显示「独立 5G (SA)」与「独立 5G 语音 (VoNR)」开关并保持默认启用 SA（官方底稿默认隐藏开关，导致用户以为没有独立 5G）
+            finalDict[@"Show5GStandaloneSwitch"] = @YES;
+            finalDict[@"Enable5GStandaloneByDefault"] = @YES;
+            finalDict[@"ShowVoNRSwitch"] = @YES;
 
             NSData *xml = [NSPropertyListSerialization dataWithPropertyList:finalDict format:NSPropertyListXMLFormat_v1_0 options:0 error:nil];
             if (!xml.length) { ok = NO; failReason = @"Overlay 字典序列化 XML 失败"; }
@@ -2883,7 +2893,7 @@ static BOOL SA_SafeSymlink(NSString *linkPath, NSString *targetPath, NSString **
     uname(&un);
     NSDateFormatter *df = [[NSDateFormatter alloc] init];
     df.dateFormat = @"yyyy-MM-dd HH:mm:ss";
-    [r appendFormat:@"══ 运营商5GA助手 1.3.3 明文深度体检报告 ══\n"];
+    [r appendFormat:@"══ 运营商5GA助手 1.3.4 明文深度体检报告 ══\n"];
     [r appendFormat:@"时间：%@\n设备硬件代号：%s\n系统目录提权：%@\n\n",
         [df stringFromDate:[NSDate date]], un.machine, granted ? @"已申请基础授权（成功）" : @"未提权/基础授权未通过"];
 
@@ -3032,8 +3042,12 @@ static BOOL SA_SafeSymlink(NSString *linkPath, NSString *targetPath, NSString **
     if (!tid.length || [tid isEqualToString:self.lastUsbTaskId]) return;
 
     NSString *op = [task[@"op"] isKindOfClass:[NSString class]] ? task[@"op"] : @"status";
-    NSString *slot = [task[@"slot"] isKindOfClass:[NSString class]] ? task[@"slot"] : @"1";
+    id rawSlot = task[@"slot"];
+    NSString *slot = [rawSlot isKindOfClass:[NSNumber class]] ? [rawSlot stringValue] : ([rawSlot isKindOfClass:[NSString class]] ? rawSlot : @"1");
+    if (![slot isEqualToString:@"2"]) slot = @"1";
     NSString *ct = [task[@"carrier_type"] isKindOfClass:[NSString class]] ? task[@"carrier_type"] : nil;
+    NSString *plmnArg = [task[@"plmn"] isKindOfClass:[NSString class]] ? task[@"plmn"] : nil;
+    BOOL hasPlmnArg = ([plmnArg isEqualToString:@"auto"] || plmnArg.length == 5);
 
     // 消费即移除 task.json：避免 App 重启后重复执行旧的 install/restore 指令
     [[NSFileManager defaultManager] removeItemAtPath:taskPath error:nil];
@@ -3041,6 +3055,8 @@ static BOOL SA_SafeSymlink(NSString *linkPath, NSString *targetPath, NSString **
     self.lastUsbTaskId = tid;
     [self log:@"📱 收到电脑 USB 指令：op=%@, id=%@", op, tid];
 
+    NSString *engLogPath = [docs stringByAppendingPathComponent:@"engine_log.txt"];
+    unsigned long long logStartOff = [NSFileManager.defaultManager attributesOfItemAtPath:engLogPath error:nil].fileSize;
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
         NSMutableDictionary *res = [NSMutableDictionary dictionary];
         res[@"id"] = tid;
@@ -3061,8 +3077,17 @@ static BOOL SA_SafeSymlink(NSString *linkPath, NSString *targetPath, NSString **
                 res[@"report_text"] = st[@"report_text"] ?: st[@"summary"] ?: @"";
             } else if ([op isEqualToString:@"install"]) {
                 NSError *e = nil;
-                BOOL ok = [self installForSlot:slot carrierType:ct error:&e];
+                NSString *prevOverride = self.tmpPlmnOverride;
+                if (hasPlmnArg) self.tmpPlmnOverride = plmnArg;
+                BOOL ok = NO;
+                @try {
+                    ok = [self installForSlot:slot carrierType:ct error:&e];
+                } @finally {
+                    self.tmpPlmnOverride = prevOverride;
+                }
                 res[@"ok"] = @(ok);
+                if (hasPlmnArg) res[@"applied_plmn"] = plmnArg;
+                res[@"slot_used"] = slot;
                 if (e) res[@"error"] = e.localizedDescription ?: @"未知错误";
                 res[@"report_text"] = ok ? @"USB 远程写入成功，请手动关机再开机生效。" : (e.localizedDescription ?: @"USB 远程写入未完成");
             } else if ([op isEqualToString:@"restore"]) {
@@ -3080,6 +3105,22 @@ static BOOL SA_SafeSymlink(NSString *linkPath, NSString *targetPath, NSString **
             res[@"error"] = [NSString stringWithFormat:@"执行异常：%@", ex.reason ?: @""];
         }
 
+        // 附带本次任务新增执行日志，方便电脑端 AI 只读 result.json 就能完成排障
+        @try {
+            NSFileHandle *fh = [NSFileHandle fileHandleForReadingAtPath:engLogPath];
+            if (fh) {
+                unsigned long long curSz = [NSFileManager.defaultManager attributesOfItemAtPath:engLogPath error:nil].fileSize;
+                unsigned long long from = (curSz >= logStartOff) ? logStartOff : (curSz > 65536 ? curSz - 65536 : 0);
+                if (curSz - from > 65536) from = curSz - 65536;
+                [fh seekToFileOffset:from];
+                NSData *ld = [fh readDataToEndOfFile];
+                [fh closeFile];
+                NSString *ls = [[NSString alloc] initWithData:ld encoding:NSUTF8StringEncoding];
+                if (ls.length) res[@"recent_logs"] = ls;
+            }
+        } @catch (__unused NSException *le) {}
+        res[@"log_file"] = @"Documents/engine_log.txt";
+        res[@"diag_file"] = @"Documents/deep_diag_latest.txt";
         NSData *outJ = [NSJSONSerialization dataWithJSONObject:res options:NSJSONWritingPrettyPrinted error:nil];
         if (outJ) [outJ writeToFile:[docs stringByAppendingPathComponent:@"result.json"] atomically:YES];
         self.usbTaskRunning = NO;
