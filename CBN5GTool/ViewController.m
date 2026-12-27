@@ -424,7 +424,7 @@ static UIButton *MKBtn(NSString *title, UIColor *bg, UIColor *fg, CGFloat radius
 
 - (void)viewDidLoad {
     [super viewDidLoad];
-    CBNTraceLog(@"ViewController v1.3.6 clean UI viewDidLoad enter");
+    CBNTraceLog(@"ViewController v1.3.7 clean UI viewDidLoad enter");
     self.title = @"5GA 助手";
     self.view.backgroundColor = CBNBg();
     self.view.overrideUserInterfaceStyle = UIUserInterfaceStyleLight;
@@ -661,7 +661,7 @@ static UIButton *MKBtn(NSString *title, UIColor *bg, UIColor *fg, CGFloat radius
     [bLogs addTarget:self action:@selector(onOpenLogs) forControlEvents:UIControlEventTouchUpInside];
     [_rootStack addArrangedSubview:bLogs];
 
-    NSString *verStr = [[NSBundle mainBundle] objectForInfoDictionaryKey:@"CFBundleShortVersionString"] ?: @"1.3.6";
+    NSString *verStr = [[NSBundle mainBundle] objectForInfoDictionaryKey:@"CFBundleShortVersionString"] ?: @"1.3.7";
     UILabel *ver = MKLabel([NSString stringWithFormat:@"v%@ · 支持移动 / 广电 / 联通 / 电信", verStr], 12, UIFontWeightRegular, [UIColor colorWithWhite:0.62 alpha:1]);
     ver.textAlignment = NSTextAlignmentCenter;
     [_rootStack addArrangedSubview:ver];

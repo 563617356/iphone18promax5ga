@@ -5,6 +5,14 @@ WORK="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 SRC="$WORK"
 BUILD="$WORK/standalone_build_121"
 
+# Version info: override via env (CI passes these from tag / workflow inputs)
+APP_VERSION="${APP_VERSION:-1.3.7}"
+APP_BUILD="${APP_BUILD:-19}"
+
+# Toolchain selection:
+#   1) local offline toolchain (toolchain/llvm17 + iPhoneOS16.5.sdk), if present
+#   2) Xcode toolchain via xcrun (GitHub Actions macOS runner / local Xcode)
+USE_XCODE=1
 LLVM="$WORK/toolchain/llvm17/bin/clang"
 BUILTIN_INC="$WORK/toolchain/llvm17/lib/clang/17/include"
 LLD_DIR="$WORK/toolchain/darwin_bin"
@@ -13,8 +21,19 @@ SDK="$WORK/toolchain/sdks/iPhoneOS16.5.sdk"
 if [ ! -d "$SDK" ]; then
   SDK="$WORK/toolchain/iPhoneOS16.5.sdk"
 fi
-echo "Using SDK: $SDK"
+
+if [ -x "$LLVM" ] && [ -d "$SDK" ]; then
+  USE_XCODE=0
+else
+  command -v xcrun >/dev/null 2>&1 || { echo "ERROR: neither local toolchain nor xcrun is available"; exit 1; }
+  SDK="$(xcrun --sdk iphoneos --show-sdk-path)"
+  SDK_VERSION="$(xcrun --sdk iphoneos --show-sdk-version)"
+  LLVM="$(xcrun --sdk iphoneos --find clang)"
+  BUILTIN_INC=""
+fi
+echo "Using SDK: $SDK (Xcode toolchain: $USE_XCODE)"
 test -d "$SDK"
+echo "Building version ${APP_VERSION} (build ${APP_BUILD})"
 
 OUT="$BUILD/out"
 APP="$OUT/Payload/CBN5GTool.app"
@@ -37,8 +56,10 @@ COMMON_FLAGS=(
   -I"$SRC/CBN5GTool"
   -I"$SRC/Vendor/WQAccess"
   -I"$WORK/stub_include"
-  -isystem "$BUILTIN_INC"
 )
+if [ -n "$BUILTIN_INC" ] && [ -d "$BUILTIN_INC" ]; then
+  COMMON_FLAGS+=( -isystem "$BUILTIN_INC" )
+fi
 
 echo "=== Compiling App sources (ARC) ==="
 for name in main CBNTrace AppDelegate ViewController StandaloneEngine; do
@@ -55,12 +76,18 @@ for name in WQAccess WQHotdog WQLaunchServices; do
 done
 
 echo "=== Linking arm64 Mach-O ==="
+LINK_FLAGS=(
+  -target arm64-apple-ios15.0
+  -isysroot "$SDK"
+  -Wl,-dead_strip
+)
+if [ "$USE_XCODE" = "1" ]; then
+  LINK_FLAGS+=( -Wl,-platform_version,ios,15.0,"$SDK_VERSION" )
+else
+  LINK_FLAGS+=( -fuse-ld=lld -B"$LLD_DIR" -Wl,-platform_version,ios,15.0,16.5 )
+fi
 "$LLVM" \
-  -target arm64-apple-ios15.0 \
-  -isysroot "$SDK" \
-  -fuse-ld=lld -B"$LLD_DIR" \
-  -Wl,-platform_version,ios,15.0,16.5 \
-  -Wl,-dead_strip \
+  "${LINK_FLAGS[@]}" \
   "$OBJ/main.o" "$OBJ/CBNTrace.o" "$OBJ/AppDelegate.o" "$OBJ/ViewController.o" "$OBJ/StandaloneEngine.o" \
   "$OBJ/WQCore.o" "$OBJ/WQAccess.o" "$OBJ/WQHotdog.o" "$OBJ/WQLaunchServices.o" "$OBJ/WQLocalization.o" \
   -framework UIKit -framework Foundation -framework CoreTelephony -framework Security \
@@ -69,16 +96,16 @@ echo "=== Linking arm64 Mach-O ==="
 
 chmod +x "$APP/CBN5GTool"
 
-python3 - "$SRC/CBN5GTool/Info.plist" "$APP/Info.plist" <<'PY'
+python3 - "$SRC/CBN5GTool/Info.plist" "$APP/Info.plist" "$APP_VERSION" "$APP_BUILD" <<'PY'
 import sys, plistlib
-src, dst = sys.argv[1], sys.argv[2]
+src, dst, ver, bld = sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4]
 d = plistlib.load(open(src, "rb"))
 d["CFBundleExecutable"] = "CBN5GTool"
 d["CFBundleIdentifier"] = "com.cbn5g.helper.orbitb7636514"
 d["CFBundleDisplayName"] = "5GA助手"
 d["CFBundleName"] = "5GA助手"
-d["CFBundleShortVersionString"] = "1.3.6"
-d["CFBundleVersion"] = "18"
+d["CFBundleShortVersionString"] = ver
+d["CFBundleVersion"] = bld
 d["MinimumOSVersion"] = "15.0"
 d["DTPlatformName"] = "iphoneos"
 plistlib.dump(d, open(dst, "wb"), fmt=plistlib.FMT_XML)
@@ -96,7 +123,7 @@ for f in sorted(os.listdir(src)):
 print("Copied resources:", len(copied), copied)
 PY
 
-IPA_OUT="$BUILD/运营商5GA助手_1.3.6_unsigned.ipa"
+IPA_OUT="$BUILD/Operator5GA_${APP_VERSION}_unsigned.ipa"
 python3 - "$OUT" "$IPA_OUT" <<'PY'
 import sys, zipfile, os, hashlib
 out_dir, out_ipa = sys.argv[1], sys.argv[2]
@@ -113,16 +140,16 @@ b = open(out_ipa, "rb").read()
 print("IPA built:", out_ipa, "size:", len(b), "sha256:", hashlib.sha256(b).hexdigest())
 PY
 
-python3 - "$APP" <<'PY'
+python3 - "$APP" "$APP_VERSION" "$APP_BUILD" <<'PY'
 import sys, struct, plistlib, os
-app = sys.argv[1]
+app, ver, bld = sys.argv[1], sys.argv[2], sys.argv[3]
 b = open(os.path.join(app, "CBN5GTool"), "rb").read()
 magic, cputype, cpusub, ftype = struct.unpack("<IIII", b[:16])
 print(f"Mach-O: magic={hex(magic)} cputype={hex(cputype)} filetype={ftype} size={len(b)}")
 assert magic == 0xfeedfacf and cputype == 0x100000c
 pl = plistlib.load(open(os.path.join(app, "Info.plist"), "rb"))
 print("App version:", pl["CFBundleShortVersionString"], "build:", pl["CFBundleVersion"])
-assert pl["CFBundleShortVersionString"] == "1.3.6" and pl["CFBundleVersion"] == "18"
+assert pl["CFBundleShortVersionString"] == ver and pl["CFBundleVersion"] == bld
 for f in ["cmcc_pri.der.pri", "cmcc_sig_common.plist", "cmcc_sig_override.plist", "cmcc_official_base.plist",
           "unicom_pri.der.pri", "telecom_pri.der.pri", "cbn_official_6162.der.pri", "donate_qr.jpg",
           "cmcc_official_742_clean.plist", "unicom_official_742_clean.plist", "telecom_official_742_clean.plist",

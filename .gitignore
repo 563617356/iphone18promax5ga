@@ -17,3 +17,5 @@ _CodeSignature/
 Operator5GA_*_signed.ipa
 operator5ga_*_signed.ipa
 .DS_Store
+# CI build output
+standalone_build_121/
