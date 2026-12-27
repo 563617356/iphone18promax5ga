@@ -25,7 +25,7 @@
 - **安装包**：`Operator5GA_1.3.7_unsigned.ipa`（未签名版，供爱思助手等自签）
 - **更新内容**：
   - **功能代码与 v1.3.6 完全一致**（运营商配置引擎未做任何逻辑改动，请继续参考下方 v1.3.6 的说明与操作步骤）。
-  - 新增 GitHub Actions 云端构建/发布工作流 `.github/workflows/build-release.yml`：在 **Intel macOS runner**（`macos-15-intel`，无 Apple Silicon 排队）上使用 Xcode 官方 iPhoneOS SDK / clang 交叉编译 arm64 未签名 IPA，推送 `v*` tag 或手动触发即自动创建 Release 并附带 IPA。
+  - 新增 GitHub Actions 云端构建/发布工作流 `.github/workflows/build-release.yml`：在 **Intel macOS runner**（`macos-26-intel`，无 Apple Silicon 排队）上使用 Xcode 官方 iPhoneOS SDK / clang 交叉编译 arm64 未签名 IPA，推送 `v*` tag 或手动触发即自动创建 Release 并附带 IPA。
   - `build_standalone.sh` 支持 `APP_VERSION` / `APP_BUILD` 环境变量覆盖版本号；本地存在私有 `toolchain/`（LLVM17 + iPhoneOS16.5 SDK）时仍优先离线工具链，否则自动回退到 `xcrun`。
   - 版本号同步为 `1.3.7`（Build `19`）；SHA256 与文件大小以对应 Release 说明为准（每次构建压缩时间戳不同，哈希会有差异，属正常现象）。
 
