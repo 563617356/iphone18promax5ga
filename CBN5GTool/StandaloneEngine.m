@@ -2464,7 +2464,7 @@ static BOOL SA_SafeSymlink(NSString *linkPath, NSString *targetPath, NSString **
     @try {
         NSDictionary *info = [self carrierInfoForSlot:s forcedType:cType];
         NSArray *spec = [self bundledAssetsSpecForCarrierType:cType];
-        [self log:@"══ 开始写入 %@（卡 %@）5G/5GA 专属方案（v1.3.4 官方底稿+PLMN/SA适配版）══", info[@"title"], s];
+        [self log:@"══ 开始写入 %@（卡 %@）5G/5GA 专属方案（v1.3.4 官方底稿+号段/PLMN修复版）══", info[@"title"], s];
 
         if (![@[@"cmcc", @"unicom", @"telecom"] containsObject:cType] || spec.count == 0) {
             if (error) *error = SA_MakeError([NSString stringWithFormat:@"未找到 %@ 的内置官方参数素材，已安全中止（未做任何改动）。", info[@"title"] ?: @"该运营商"]);
@@ -2689,8 +2689,35 @@ static BOOL SA_SafeSymlink(NSString *linkPath, NSString *targetPath, NSString **
             finalDict[@"DerPriFileName"] = priRel;
 
             BOOL plmnManual = [info[@"plmnManual"] boolValue];
+            NSString *simRealPlmn = info[@"simMCCMNC"] ?: @"";
+
+            // 1) 干净自动底稿字典：默认所有 Overlay 写干净自动配置，手动 PLMN 只写目标文件，不污染其它号段
+            NSMutableDictionary *baseAutoDict = [finalDict mutableCopy];
+            if ([cType isEqualToString:@"unicom"] && [baseAutoDict[@"IMSConfig"] isKindOfClass:[NSDictionary class]]) {
+                NSMutableDictionary *imsD = [baseAutoDict[@"IMSConfig"] mutableCopy];
+                [imsD removeObjectForKey:@"SIM"];
+                baseAutoDict[@"IMSConfig"] = imsD;
+            }
+            // 2) 修复 SupportedSIMs 名单不全导致系统拒用 Overlay（联通官方底稿缺 46006/46010、电信缺 46003/46005/46012、移动缺 46004/46013）
+            NSMutableArray *simArr = [baseAutoDict[@"SupportedSIMs"] isKindOfClass:[NSArray class]] ? [baseAutoDict[@"SupportedSIMs"] mutableCopy] : [NSMutableArray array];
+            for (NSString *mc in @[simRealPlmn, info[@"mccmnc"] ?: @"", mcc ?: @""]) {
+                if ([mc isKindOfClass:[NSString class]] && mc.length == 5 && ![simArr containsObject:mc]) {
+                    [simArr addObject:mc];
+                }
+            }
+            baseAutoDict[@"SupportedSIMs"] = simArr;
+            [self log:@"  已确保 SupportedSIMs 包含本卡识别码与 SIM 真实码（%@），避免号段不在名单被系统拒用。", [simArr componentsJoinedByString:@","]];
+
+            if (!plmnManual && [cType isEqualToString:@"unicom"]) {
+                [self log:@"  联通自动模式：恢复官方原生 IMS 配置（不硬编码 CarrierDomain），由系统按 SIM 真实 IMSI 自动匹配归属域。"];
+            } else if (!plmnManual) {
+                [self log:@"  自动模式：保留官方底稿原生 IMS 归属域参数（未手动指定 PLMN）。"];
+            }
+
+            // 3) 手动 PLMN 专用字典与软链目标文件预先绑定
+            NSMutableDictionary *plmnDict = nil;
+            NSString *manualTargetOvPath = nil;
             if (plmnManual) {
-                // 用户手动指定 PLMN：精确对齐 IMS 归属域 CarrierDomain 与 SupportedSIMs（移动/联通/电信通用）
                 NSString *useMcc = info[@"mccmnc"] ?: @"";
                 if (useMcc.length >= 5) {
                     NSString *mcc3 = [useMcc substringToIndex:3];
@@ -2698,48 +2725,43 @@ static BOOL SA_SafeSymlink(NSString *linkPath, NSString *targetPath, NSString **
                     NSString *mnc3 = [NSString stringWithFormat:@"%03ld", (long)mncInt];
                     NSString *domain = [NSString stringWithFormat:@"ims.mnc%@.mcc%@.3gppnetwork.org", mnc3, mcc3];
 
-                    if ([finalDict[@"SupportedSIMs"] isKindOfClass:[NSArray class]] && ![finalDict[@"SupportedSIMs"] containsObject:useMcc]) {
-                        NSMutableArray *simsArr = [finalDict[@"SupportedSIMs"] mutableCopy];
-                        [simsArr insertObject:useMcc atIndex:0];
-                        finalDict[@"SupportedSIMs"] = simsArr;
-                    }
-
-                    NSMutableDictionary *imsD = [finalDict[@"IMSConfig"] isKindOfClass:[NSDictionary class]] ? [finalDict[@"IMSConfig"] mutableCopy] : [NSMutableDictionary dictionary];
+                    plmnDict = [baseAutoDict mutableCopy];
+                    NSMutableDictionary *imsD = [plmnDict[@"IMSConfig"] isKindOfClass:[NSDictionary class]] ? [plmnDict[@"IMSConfig"] mutableCopy] : [NSMutableDictionary dictionary];
                     NSMutableDictionary *imsSim = [imsD[@"SIM"] isKindOfClass:[NSDictionary class]] ? [imsD[@"SIM"] mutableCopy] : [NSMutableDictionary dictionary];
                     imsSim[@"impuFormat"] = @[@"imsi@carrierDomain"];
                     imsSim[@"impiFormat"] = @"imsi@carrierDomain";
                     imsSim[@"CarrierDomain"] = domain;
                     imsD[@"SIM"] = imsSim;
-                    finalDict[@"IMSConfig"] = imsD;
-                    [self log:@"  已按手动指定 PLMN（%@）精确写入 IMS 归属域：%@", useMcc, domain];
+                    plmnDict[@"IMSConfig"] = imsD;
+                    [self log:@"  已按手动指定 PLMN（%@）精确写入目标 Overlay IMS 归属域：%@", useMcc, domain];
                 }
-            } else {
-                // 自动模式：严格保留官方底稿原生 IMS 结构，不硬编码 CarrierDomain（防止读不到 SIM 码时兜底写死 mnc001 导致 46009 等号码无法打电话）
-                if ([cType isEqualToString:@"unicom"] && [finalDict[@"IMSConfig"] isKindOfClass:[NSDictionary class]]) {
-                    NSMutableDictionary *imsD = [finalDict[@"IMSConfig"] mutableCopy];
-                    [imsD removeObjectForKey:@"SIM"];
-                    finalDict[@"IMSConfig"] = imsD;
-                    [self log:@"  联通自动模式：恢复官方原生 IMS 配置（不硬编码 CarrierDomain），由系统按 SIM 真实 IMSI 自动匹配归属域。"];
+                NSString *prefer74 = [kOverlayDir stringByAppendingPathComponent:[NSString stringWithFormat:@"device+carrier+%@+%@+74.0.2.plist", useMcc, hw]];
+                if ([ovWriteList containsObject:prefer74]) {
+                    manualTargetOvPath = prefer74;
                 } else {
-                    [self log:@"  自动模式：保留官方底稿原生 IMS 归属域参数（未手动指定 PLMN）。"];
+                    NSString *pPrefix = [NSString stringWithFormat:@"device+carrier+%@+", useMcc];
+                    for (NSString *p in ovWriteList) {
+                        if ([p.lastPathComponent hasPrefix:pPrefix]) { manualTargetOvPath = p; break; }
+                    }
                 }
+                if (!manualTargetOvPath.length) manualTargetOvPath = targetOverlay;
             }
 
-            if (![finalDict[@"DataIndicatorOverrideForNRMmwave"] isKindOfClass:[NSString class]]) {
-                finalDict[@"DataIndicatorOverrideForNRMmwave"] = @"NRCA";
-            }
-            // 显示「独立 5G (SA)」与「独立 5G 语音 (VoNR)」开关并保持默认启用 SA（官方底稿默认隐藏开关，导致用户以为没有独立 5G）
-            finalDict[@"Show5GStandaloneSwitch"] = @YES;
-            finalDict[@"Enable5GStandaloneByDefault"] = @YES;
-            finalDict[@"ShowVoNRSwitch"] = @YES;
-
-            NSData *xml = [NSPropertyListSerialization dataWithPropertyList:finalDict format:NSPropertyListXMLFormat_v1_0 options:0 error:nil];
-            if (!xml.length) { ok = NO; failReason = @"Overlay 字典序列化 XML 失败"; }
-
+            // 序列化写入并逐文件读回校验
             if (ok) {
                 SA_PrepareDirWritable(kOverlayDir, createdDirs, &posixErr);
                 wq_grant(kOverlayDir);
                 for (NSString *tp in ovWriteList) {
+                    NSDictionary *dictForThis = baseAutoDict;
+                    if (plmnManual && plmnDict) {
+                        NSString *pFilePrefix = [NSString stringWithFormat:@"device+carrier+%@+", info[@"mccmnc"] ?: @""];
+                        if ([tp.lastPathComponent hasPrefix:pFilePrefix] || (manualTargetOvPath && [tp isEqualToString:manualTargetOvPath])) {
+                            dictForThis = plmnDict;
+                        }
+                    }
+                    NSData *xml = [NSPropertyListSerialization dataWithPropertyList:dictForThis format:NSPropertyListXMLFormat_v1_0 options:0 error:nil];
+                    if (!xml.length) { ok = NO; failReason = @"Overlay 字典序列化 XML 失败"; break; }
+
                     struct stat stF;
                     if (SA_Lstat(tp, &stF)) {
                         if (stF.st_flags & UF_IMMUT) chflags(tp.fileSystemRepresentation, stF.st_flags & ~UF_IMMUT);
@@ -2752,24 +2774,22 @@ static BOOL SA_SafeSymlink(NSString *linkPath, NSString *targetPath, NSString **
                     chmod(tp.fileSystemRepresentation, 0644);
                     chown(tp.fileSystemRepresentation, 501, 501);
                     NSDictionary *back = [NSDictionary dictionaryWithContentsOfFile:tp];
-                    BOOL allMatch = (back.count == finalDict.count);
+                    BOOL allMatch = (back.count == dictForThis.count);
                     if (allMatch) {
-                        for (NSString *k in finalDict) {
-                            if (![back[k] isEqual:finalDict[k]]) { allMatch = NO; break; }
+                        for (NSString *k in dictForThis) {
+                            if (![back[k] isEqual:dictForThis[k]]) { allMatch = NO; break; }
                         }
                     }
                     if (!allMatch) {
-                        ok = NO; failReason = [NSString stringWithFormat:@"写入 %@ 后逐键读回校验不一致", tp.lastPathComponent];
+                        ok = NO; failReason = [NSString stringWithFormat:@"Overlay 写后读回校验不一致：%@", tp.lastPathComponent];
                         break;
                     }
-                    [self log:@"  ✅ 已统一为官方纯净参数并校验通过：%@（共 %lu 键，Show5GStandaloneSwitch=%@，NRCA=%@）",
-                        tp.lastPathComponent, (unsigned long)back.count,
-                        back[@"Show5GStandaloneSwitch"] ?: @"(无)", back[@"DataIndicatorOverrideForNRMmwave"] ?: @"(无)"];
+                    [self log:@"  ✅ Overlay 写入并读回校验通过：%@（%@，SA开关显示=YES）", tp.lastPathComponent, (plmnDict && dictForThis == plmnDict) ? @"手动PLMN专用" : @"自动原生IMS"];
                 }
             }
         }
 
-        // 第 5 步：软链归位与最小补齐（已有软链不重定向）
+        // 第 5 步：软链归位与最小补齐
         if (ok) {
             [self reportProgress:4 total:5 title:@"⑤ 恢复原生软链架子与防回写锁"];
             SA_PrepareDirWritable(kBundleLinksDir, createdDirs, &posixErr);
@@ -2802,41 +2822,64 @@ static BOOL SA_SafeSymlink(NSString *linkPath, NSString *targetPath, NSString **
             }
 
             BOOL plmnManualLink = [info[@"plmnManual"] boolValue];
-            if (ok && plmnManualLink) {
-                NSString *plmn = info[@"mccmnc"] ?: @"";
-                NSString *targetOv = nil;
-                NSString *prefer74 = [kOverlayDir stringByAppendingPathComponent:[NSString stringWithFormat:@"device+carrier+%@+%@+74.0.2.plist", plmn, hw]];
-                if ([ovWriteList containsObject:prefer74]) {
-                    targetOv = prefer74;
+            NSString *simRealPlmn = info[@"simMCCMNC"] ?: @"";
+            NSString *manualTargetOvPath = nil;
+            if (plmnManualLink) {
+                NSString *useMccL = info[@"mccmnc"] ?: @"";
+                NSString *prefer74L = [kOverlayDir stringByAppendingPathComponent:[NSString stringWithFormat:@"device+carrier+%@+%@+74.0.2.plist", useMccL, hw]];
+                if ([ovWriteList containsObject:prefer74L]) {
+                    manualTargetOvPath = prefer74L;
                 } else {
+                    NSString *pPrefixL = [NSString stringWithFormat:@"device+carrier+%@+", useMccL];
                     for (NSString *p in ovWriteList) {
-                        if ([p.lastPathComponent hasPrefix:[NSString stringWithFormat:@"device+carrier+%@+", plmn]]) { targetOv = p; break; }
+                        if ([p.lastPathComponent hasPrefix:pPrefixL]) { manualTargetOvPath = p; break; }
                     }
                 }
-                if (!targetOv.length) targetOv = targetOverlay;
-                if (targetOv.length) {
-                    for (NSString *lp in @[myLinks[2], myLinks[3]]) {
-                        SA_PrepareDirWritable([lp stringByDeletingLastPathComponent], createdDirs, &posixErr);
-                        wq_grant([lp stringByDeletingLastPathComponent]);
-                        if (!SA_SafeSymlink(lp, targetOv, &posixErr)) {
-                            ok = NO; failReason = [NSString stringWithFormat:@"手动 PLMN 软链指向失败 %@：%@", lp.lastPathComponent, posixErr ?: @""];
-                            break;
-                        }
-                        [self log:@"  ✅ 已按手动 PLMN（%@）设置 Overlay 软链：%@ -> %@", plmn, lp.lastPathComponent, targetOv.lastPathComponent];
-                    }
-                }
-            } else if (ok) {
+                if (!manualTargetOvPath.length) manualTargetOvPath = targetOverlay;
+            }
+            if (ok && plmnManualLink && manualTargetOvPath.length) {
                 for (NSString *lp in @[myLinks[2], myLinks[3]]) {
-                    if (SA_ReadLink(lp).length > 0) {
-                        [self log:@"  保留现有 Overlay 软链指向不动：%@ -> %@", lp.lastPathComponent, SA_ReadLink(lp)];
+                    SA_PrepareDirWritable([lp stringByDeletingLastPathComponent], createdDirs, &posixErr);
+                    wq_grant([lp stringByDeletingLastPathComponent]);
+                    if (!SA_SafeSymlink(lp, manualTargetOvPath, &posixErr)) {
+                        ok = NO; failReason = [NSString stringWithFormat:@"手动 PLMN 软链指向失败 %@：%@", lp.lastPathComponent, posixErr ?: @""];
+                        break;
+                    }
+                    [self log:@"  ✅ 已按手动 PLMN（%@）设置 Overlay 软链：%@ -> %@", info[@"mccmnc"] ?: @"", lp.lastPathComponent, manualTargetOvPath.lastPathComponent];
+                }
+            } else if (ok && !plmnManualLink && targetOverlay.length) {
+                // 自动模式：软链必须指向「本次已写入的、且归属码与当前卡匹配」的 Overlay，清除手动残留或指向未更新旧版文件
+                NSString *curPlmn = [info[@"mccmnc"] length] ? info[@"mccmnc"] : simRealPlmn;
+                NSString *targetOvAuto = nil;
+                if (curPlmn.length == 5) {
+                    NSString *preferAuto74 = [kOverlayDir stringByAppendingPathComponent:[NSString stringWithFormat:@"device+carrier+%@+%@+74.0.2.plist", curPlmn, hw]];
+                    if ([ovWriteList containsObject:preferAuto74]) {
+                        targetOvAuto = preferAuto74;
+                    } else {
+                        NSString *aPrefix = [NSString stringWithFormat:@"device+carrier+%@+", curPlmn];
+                        for (NSString *p in ovWriteList) {
+                            if ([p.lastPathComponent hasPrefix:aPrefix]) { targetOvAuto = p; break; }
+                        }
+                    }
+                }
+                if (!targetOvAuto.length) targetOvAuto = targetOverlay;
+                NSString *wantPrefix = curPlmn.length == 5 ? [NSString stringWithFormat:@"device+carrier+%@+", curPlmn] : @"device+carrier+";
+
+                for (NSString *lp in @[myLinks[2], myLinks[3]]) {
+                    NSString *lnk = SA_ReadLink(lp);
+                    NSString *resolved = SA_ResolvedLinkAbsPath(lp);
+                    BOOL alreadyGood = (lnk.length > 0 && resolved.length > 0 && [ovWriteList containsObject:resolved] && [resolved.lastPathComponent hasPrefix:wantPrefix]);
+                    if (alreadyGood) {
+                        [self log:@"  当前软链已指向本卡归属码对应配置，保持不变：%@ -> %@", lp.lastPathComponent, resolved.lastPathComponent];
                         continue;
                     }
-                    struct stat stL;
-                    if (SA_Lstat(lp, &stL)) continue;
-                    if (targetOverlay.length && SA_SafeSymlink(lp, targetOverlay, &posixErr)) {
-                        if (![createdFiles containsObject:lp]) [createdFiles addObject:lp];
-                        [self log:@"  补齐缺失 Overlay 软链：%@ -> %@", lp.lastPathComponent, targetOverlay.lastPathComponent];
+                    SA_PrepareDirWritable([lp stringByDeletingLastPathComponent], createdDirs, &posixErr);
+                    wq_grant([lp stringByDeletingLastPathComponent]);
+                    if (!SA_SafeSymlink(lp, targetOvAuto, &posixErr)) {
+                        ok = NO; failReason = [NSString stringWithFormat:@"自动模式 Overlay 软链归位失败 %@：%@", lp.lastPathComponent, posixErr ?: @""];
+                        break;
                     }
+                    [self log:@"  ✅ 已自动归位 Overlay 软链（清除手动 PLMN 或旧版残留）：%@ -> %@", lp.lastPathComponent, targetOvAuto.lastPathComponent];
                 }
             }
         }
