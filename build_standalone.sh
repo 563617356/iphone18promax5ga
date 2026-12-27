@@ -77,8 +77,8 @@ d["CFBundleExecutable"] = "CBN5GTool"
 d["CFBundleIdentifier"] = "com.cbn5g.helper.orbitb7636514"
 d["CFBundleDisplayName"] = "5GA助手"
 d["CFBundleName"] = "5GA助手"
-d["CFBundleShortVersionString"] = "1.3.5"
-d["CFBundleVersion"] = "16"
+d["CFBundleShortVersionString"] = "1.3.6"
+d["CFBundleVersion"] = "18"
 d["MinimumOSVersion"] = "15.0"
 d["DTPlatformName"] = "iphoneos"
 plistlib.dump(d, open(dst, "wb"), fmt=plistlib.FMT_XML)
@@ -96,7 +96,7 @@ for f in sorted(os.listdir(src)):
 print("Copied resources:", len(copied), copied)
 PY
 
-IPA_OUT="$BUILD/运营商5GA助手_1.3.5_unsigned.ipa"
+IPA_OUT="$BUILD/运营商5GA助手_1.3.6_unsigned.ipa"
 python3 - "$OUT" "$IPA_OUT" <<'PY'
 import sys, zipfile, os, hashlib
 out_dir, out_ipa = sys.argv[1], sys.argv[2]
@@ -122,10 +122,11 @@ print(f"Mach-O: magic={hex(magic)} cputype={hex(cputype)} filetype={ftype} size=
 assert magic == 0xfeedfacf and cputype == 0x100000c
 pl = plistlib.load(open(os.path.join(app, "Info.plist"), "rb"))
 print("App version:", pl["CFBundleShortVersionString"], "build:", pl["CFBundleVersion"])
-assert pl["CFBundleShortVersionString"] == "1.3.5" and pl["CFBundleVersion"] == "16"
+assert pl["CFBundleShortVersionString"] == "1.3.6" and pl["CFBundleVersion"] == "18"
 for f in ["cmcc_pri.der.pri", "cmcc_sig_common.plist", "cmcc_sig_override.plist", "cmcc_official_base.plist",
           "unicom_pri.der.pri", "telecom_pri.der.pri", "cbn_official_6162.der.pri", "donate_qr.jpg",
-          "cmcc_official_742_clean.plist", "unicom_official_742_clean.plist", "telecom_official_742_clean.plist"]:
+          "cmcc_official_742_clean.plist", "unicom_official_742_clean.plist", "telecom_official_742_clean.plist",
+          "donate_wechat_qr.jpg"]:
     assert os.path.isfile(os.path.join(app, f)), "Missing resource: " + f
 print("All required resources verified in .app bundle.")
 PY

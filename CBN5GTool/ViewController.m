@@ -128,27 +128,47 @@ static UIButton *MKBtn(NSString *title, UIColor *bg, UIColor *fg, CGFloat radius
     scroll.translatesAutoresizingMaskIntoConstraints = NO;
     [self.view addSubview:scroll];
 
-    UIImage *img = nil;
-    NSString *p = [[NSBundle mainBundle] pathForResource:@"donate_qr" ofType:@"jpg"];
-    if (p) img = [UIImage imageWithContentsOfFile:p];
-
     UILabel *tip = MKLabel(@"如果这个小工具帮到了你，欢迎请作者喝杯奶茶 ☕\n（自愿赞赏，不影响任何功能使用）", 14, UIFontWeightRegular, CBNSub());
     tip.textAlignment = NSTextAlignmentCenter;
 
-    UIImageView *iv = [[UIImageView alloc] initWithImage:img];
-    iv.contentMode = UIViewContentModeScaleAspectFit;
-    iv.layer.cornerRadius = 12;
-    iv.clipsToBounds = YES;
-    iv.backgroundColor = [UIColor whiteColor];
-    iv.translatesAutoresizingMaskIntoConstraints = NO;
+    UIImageView *ivAli = [self makeQrViewForName:@"donate_qr"];
+    UIImageView *ivWx = [self makeQrViewForName:@"donate_wechat_qr"];
 
-    UIButton *saveBtn = MKBtn(img ? @"保存收款码到相册" : @"未找到收款码图片", CBNBlue(), [UIColor whiteColor], 12);
-    [saveBtn.heightAnchor constraintEqualToConstant:48].active = YES;
-    [saveBtn addTarget:self action:@selector(onSave:) forControlEvents:UIControlEventTouchUpInside];
+    UILabel *lbAli = MKLabel(@"支付宝", 13, UIFontWeightMedium, CBNInk());
+    lbAli.textAlignment = NSTextAlignmentCenter;
+    UILabel *lbWx = MKLabel(@"微信", 13, UIFontWeightMedium, CBNInk());
+    lbWx.textAlignment = NSTextAlignmentCenter;
 
-    UIStackView *st = [[UIStackView alloc] initWithArrangedSubviews:@[tip, iv, saveBtn]];
+    UIStackView *colAli = [[UIStackView alloc] initWithArrangedSubviews:@[lbAli, ivAli]];
+    colAli.axis = UILayoutConstraintAxisVertical;
+    colAli.spacing = 8;
+    UIStackView *colWx = [[UIStackView alloc] initWithArrangedSubviews:@[lbWx, ivWx]];
+    colWx.axis = UILayoutConstraintAxisVertical;
+    colWx.spacing = 8;
+
+    UIStackView *qrRow = [[UIStackView alloc] initWithArrangedSubviews:@[colAli, colWx]];
+    qrRow.axis = UILayoutConstraintAxisHorizontal;
+    qrRow.distribution = UIStackViewDistributionFillEqually;
+    qrRow.spacing = 14;
+
+    UIButton *btnAli = MKBtn(@"保存支付宝收款码", CBNBlue(), [UIColor whiteColor], 12);
+    btnAli.tag = 1;
+    [btnAli.heightAnchor constraintEqualToConstant:44].active = YES;
+    [btnAli addTarget:self action:@selector(onSave:) forControlEvents:UIControlEventTouchUpInside];
+
+    UIButton *btnWx = MKBtn(@"保存微信收款码", [UIColor colorWithRed:0.07 green:0.65 blue:0.33 alpha:1], [UIColor whiteColor], 12);
+    btnWx.tag = 2;
+    [btnWx.heightAnchor constraintEqualToConstant:44].active = YES;
+    [btnWx addTarget:self action:@selector(onSave:) forControlEvents:UIControlEventTouchUpInside];
+
+    UIStackView *btnRow = [[UIStackView alloc] initWithArrangedSubviews:@[btnAli, btnWx]];
+    btnRow.axis = UILayoutConstraintAxisHorizontal;
+    btnRow.distribution = UIStackViewDistributionFillEqually;
+    btnRow.spacing = 12;
+
+    UIStackView *st = [[UIStackView alloc] initWithArrangedSubviews:@[tip, qrRow, btnRow]];
     st.axis = UILayoutConstraintAxisVertical;
-    st.spacing = 18;
+    st.spacing = 20;
     st.translatesAutoresizingMaskIntoConstraints = NO;
     [scroll addSubview:st];
     [NSLayoutConstraint activateConstraints:@[
@@ -160,11 +180,28 @@ static UIButton *MKBtn(NSString *title, UIColor *bg, UIColor *fg, CGFloat radius
         [st.bottomAnchor constraintEqualToAnchor:scroll.contentLayoutGuide.bottomAnchor constant:-24],
         [st.leadingAnchor constraintEqualToAnchor:scroll.frameLayoutGuide.leadingAnchor constant:24],
         [st.trailingAnchor constraintEqualToAnchor:scroll.frameLayoutGuide.trailingAnchor constant:-24],
-        [iv.heightAnchor constraintEqualToConstant:360]
+        [ivAli.heightAnchor constraintEqualToConstant:210],
+        [ivWx.heightAnchor constraintEqualToConstant:210]
     ]];
 }
+
+- (UIImageView *)makeQrViewForName:(NSString *)name {
+    NSString *p = [[NSBundle mainBundle] pathForResource:name ofType:@"jpg"];
+    UIImage *img = p ? [UIImage imageWithContentsOfFile:p] : nil;
+    UIImageView *iv = [[UIImageView alloc] initWithImage:img];
+    iv.contentMode = UIViewContentModeScaleAspectFit;
+    iv.layer.cornerRadius = 12;
+    iv.clipsToBounds = YES;
+    iv.backgroundColor = [UIColor whiteColor];
+    iv.layer.borderWidth = 0.5;
+    iv.layer.borderColor = [UIColor colorWithWhite:0.88 alpha:1].CGColor;
+    iv.translatesAutoresizingMaskIntoConstraints = NO;
+    return iv;
+}
+
 - (void)onSave:(UIButton *)sender {
-    NSString *p = [[NSBundle mainBundle] pathForResource:@"donate_qr" ofType:@"jpg"];
+    NSString *name = (sender.tag == 2) ? @"donate_wechat_qr" : @"donate_qr";
+    NSString *p = [[NSBundle mainBundle] pathForResource:name ofType:@"jpg"];
     UIImage *img = p ? [UIImage imageWithContentsOfFile:p] : nil;
     if (!img) return;
     sender.enabled = NO;
@@ -173,7 +210,8 @@ static UIButton *MKBtn(NSString *title, UIColor *bg, UIColor *fg, CGFloat radius
 - (void)imgSaved:(UIImage *)image didFinishSavingWithError:(NSError *)error contextInfo:(void *)contextInfo {
     UIButton *b = (__bridge UIButton *)contextInfo;
     b.enabled = YES;
-    UIAlertController *a = [UIAlertController alertControllerWithTitle:(error ? @"保存未成功" : @"已保存到相册") message:(error ? error.localizedDescription : @"可在相册中查看收款码。") preferredStyle:UIAlertControllerStyleAlert];
+    NSString *tipMsg = (b.tag == 2) ? @"微信收款码已存入相册，可在微信「扫一扫」中识别。" : @"支付宝收款码已存入相册，可在支付宝「扫一扫」中识别。";
+    UIAlertController *a = [UIAlertController alertControllerWithTitle:(error ? @"保存未成功" : @"已保存到相册") message:(error ? error.localizedDescription : tipMsg) preferredStyle:UIAlertControllerStyleAlert];
     [a addAction:[UIAlertAction actionWithTitle:@"好" style:UIAlertActionStyleCancel handler:nil]];
     [self presentViewController:a animated:YES completion:nil];
 }
@@ -386,7 +424,7 @@ static UIButton *MKBtn(NSString *title, UIColor *bg, UIColor *fg, CGFloat radius
 
 - (void)viewDidLoad {
     [super viewDidLoad];
-    CBNTraceLog(@"ViewController v1.3.5 clean UI viewDidLoad enter");
+    CBNTraceLog(@"ViewController v1.3.6 clean UI viewDidLoad enter");
     self.title = @"5GA 助手";
     self.view.backgroundColor = CBNBg();
     self.view.overrideUserInterfaceStyle = UIUserInterfaceStyleLight;
@@ -543,7 +581,7 @@ static UIButton *MKBtn(NSString *title, UIColor *bg, UIColor *fg, CGFloat radius
     guideCard.accessibilityHint = @"点击查看常见问题与电话排查方法";
     [_rootStack addArrangedSubview:guideCard];
 
-    // 赞赏码直接放在主页展示（不收进子页面）
+    // 赞赏码直接放在主页展示（不收进子页面）：支付宝 + 微信双码并排
     UIView *donateCard = [[UIView alloc] init];
     donateCard.backgroundColor = [UIColor whiteColor];
     donateCard.layer.cornerRadius = 18.0;
@@ -555,45 +593,51 @@ static UIButton *MKBtn(NSString *title, UIColor *bg, UIColor *fg, CGFloat radius
     UILabel *dTip = MKLabel(@"如果小工具帮到了你，欢迎请作者喝杯奶茶（自愿赞赏）", 12, UIFontWeightRegular, CBNSub());
     dTip.numberOfLines = 0;
 
-    NSString *qrPath = [[NSBundle mainBundle] pathForResource:@"donate_qr" ofType:@"jpg"];
-    UIImage *qrImg = qrPath ? [UIImage imageWithContentsOfFile:qrPath] : nil;
-    UIImageView *iv = [[UIImageView alloc] initWithImage:qrImg];
-    iv.contentMode = UIViewContentModeScaleAspectFit;
-    iv.backgroundColor = [UIColor whiteColor];
-    iv.layer.cornerRadius = 12;
-    iv.clipsToBounds = YES;
-    iv.translatesAutoresizingMaskIntoConstraints = NO;
-    iv.userInteractionEnabled = YES;
-    [iv addGestureRecognizer:[[UILongPressGestureRecognizer alloc] initWithTarget:self action:@selector(onSaveDonateGesture:)]];
+    UIImageView *ivAli = [self makeHomeQrViewForName:@"donate_qr" tag:1];
+    UIImageView *ivWx = [self makeHomeQrViewForName:@"donate_wechat_qr" tag:2];
 
-    UIView *ivWrap = [[UIView alloc] init];
-    ivWrap.translatesAutoresizingMaskIntoConstraints = NO;
-    [ivWrap addSubview:iv];
-    [NSLayoutConstraint activateConstraints:@[
-        [iv.topAnchor constraintEqualToAnchor:ivWrap.topAnchor],
-        [iv.bottomAnchor constraintEqualToAnchor:ivWrap.bottomAnchor],
-        [iv.centerXAnchor constraintEqualToAnchor:ivWrap.centerXAnchor],
-        [iv.widthAnchor constraintEqualToConstant:210],
-        [iv.heightAnchor constraintEqualToConstant:315]
-    ]];
+    UILabel *lbAli = MKLabel(@"支付宝", 13, UIFontWeightMedium, CBNInk());
+    lbAli.textAlignment = NSTextAlignmentCenter;
+    UILabel *lbWx = MKLabel(@"微信", 13, UIFontWeightMedium, CBNInk());
+    lbWx.textAlignment = NSTextAlignmentCenter;
 
-    UIButton *saveQrBtn = MKBtn(@"保存收款码到相册（或长按图片）", [UIColor colorWithRed:0.93 green:0.96 blue:1.0 alpha:1], CBNBlue(), 10);
-    saveQrBtn.titleLabel.font = [UIFont systemFontOfSize:13 weight:UIFontWeightMedium];
-    saveQrBtn.translatesAutoresizingMaskIntoConstraints = NO;
-    [saveQrBtn.heightAnchor constraintEqualToConstant:36].active = YES;
-    [saveQrBtn addTarget:self action:@selector(onSaveDonateDirect) forControlEvents:UIControlEventTouchUpInside];
+    UIStackView *colAli = [[UIStackView alloc] initWithArrangedSubviews:@[ivAli, lbAli]];
+    colAli.axis = UILayoutConstraintAxisVertical;
+    colAli.spacing = 6;
+    UIStackView *colWx = [[UIStackView alloc] initWithArrangedSubviews:@[ivWx, lbWx]];
+    colWx.axis = UILayoutConstraintAxisVertical;
+    colWx.spacing = 6;
 
-    UIView *btnWrap = [[UIView alloc] init];
-    btnWrap.translatesAutoresizingMaskIntoConstraints = NO;
-    [btnWrap addSubview:saveQrBtn];
-    [NSLayoutConstraint activateConstraints:@[
-        [saveQrBtn.topAnchor constraintEqualToAnchor:btnWrap.topAnchor],
-        [saveQrBtn.bottomAnchor constraintEqualToAnchor:btnWrap.bottomAnchor],
-        [saveQrBtn.centerXAnchor constraintEqualToAnchor:btnWrap.centerXAnchor],
-        [saveQrBtn.widthAnchor constraintEqualToConstant:230]
-    ]];
+    UIStackView *qrRow = [[UIStackView alloc] initWithArrangedSubviews:@[colAli, colWx]];
+    qrRow.axis = UILayoutConstraintAxisHorizontal;
+    qrRow.distribution = UIStackViewDistributionFillEqually;
+    qrRow.spacing = 14;
+    qrRow.translatesAutoresizingMaskIntoConstraints = NO;
 
-    UIStackView *dStack = [[UIStackView alloc] initWithArrangedSubviews:@[dTitle, dTip, ivWrap, btnWrap]];
+    UIButton *saveAliBtn = MKBtn(@"保存支付宝码", [UIColor colorWithRed:0.93 green:0.96 blue:1.0 alpha:1], CBNBlue(), 10);
+    saveAliBtn.tag = 1;
+    saveAliBtn.titleLabel.font = [UIFont systemFontOfSize:13 weight:UIFontWeightMedium];
+    saveAliBtn.translatesAutoresizingMaskIntoConstraints = NO;
+    [saveAliBtn.heightAnchor constraintEqualToConstant:36].active = YES;
+    [saveAliBtn addTarget:self action:@selector(onSaveDonateBtn:) forControlEvents:UIControlEventTouchUpInside];
+
+    UIButton *saveWxBtn = MKBtn(@"保存微信码", [UIColor colorWithRed:0.91 green:0.98 blue:0.94 alpha:1], [UIColor colorWithRed:0.07 green:0.60 blue:0.30 alpha:1], 10);
+    saveWxBtn.tag = 2;
+    saveWxBtn.titleLabel.font = [UIFont systemFontOfSize:13 weight:UIFontWeightMedium];
+    saveWxBtn.translatesAutoresizingMaskIntoConstraints = NO;
+    [saveWxBtn.heightAnchor constraintEqualToConstant:36].active = YES;
+    [saveWxBtn addTarget:self action:@selector(onSaveDonateBtn:) forControlEvents:UIControlEventTouchUpInside];
+
+    UIStackView *btnRow = [[UIStackView alloc] initWithArrangedSubviews:@[saveAliBtn, saveWxBtn]];
+    btnRow.axis = UILayoutConstraintAxisHorizontal;
+    btnRow.distribution = UIStackViewDistributionFillEqually;
+    btnRow.spacing = 10;
+    btnRow.translatesAutoresizingMaskIntoConstraints = NO;
+
+    UILabel *dHint = MKLabel(@"长按二维码也可单独保存对应收款码", 11, UIFontWeightRegular, CBNSub());
+    dHint.textAlignment = NSTextAlignmentCenter;
+
+    UIStackView *dStack = [[UIStackView alloc] initWithArrangedSubviews:@[dTitle, dTip, qrRow, btnRow, dHint]];
     dStack.axis = UILayoutConstraintAxisVertical;
     dStack.spacing = 10;
     dStack.alignment = UIStackViewAlignmentFill;
@@ -603,7 +647,9 @@ static UIButton *MKBtn(NSString *title, UIColor *bg, UIColor *fg, CGFloat radius
         [dStack.topAnchor constraintEqualToAnchor:donateCard.topAnchor constant:16],
         [dStack.bottomAnchor constraintEqualToAnchor:donateCard.bottomAnchor constant:-16],
         [dStack.leadingAnchor constraintEqualToAnchor:donateCard.leadingAnchor constant:18],
-        [dStack.trailingAnchor constraintEqualToAnchor:donateCard.trailingAnchor constant:-18]
+        [dStack.trailingAnchor constraintEqualToAnchor:donateCard.trailingAnchor constant:-18],
+        [ivAli.heightAnchor constraintEqualToConstant:210],
+        [ivWx.heightAnchor constraintEqualToConstant:210]
     ]];
     [_rootStack addArrangedSubview:donateCard];
 
@@ -615,7 +661,8 @@ static UIButton *MKBtn(NSString *title, UIColor *bg, UIColor *fg, CGFloat radius
     [bLogs addTarget:self action:@selector(onOpenLogs) forControlEvents:UIControlEventTouchUpInside];
     [_rootStack addArrangedSubview:bLogs];
 
-    UILabel *ver = MKLabel(@"v1.3.5 · 支持移动 / 广电 / 联通 / 电信", 12, UIFontWeightRegular, [UIColor colorWithWhite:0.62 alpha:1]);
+    NSString *verStr = [[NSBundle mainBundle] objectForInfoDictionaryKey:@"CFBundleShortVersionString"] ?: @"1.3.6";
+    UILabel *ver = MKLabel([NSString stringWithFormat:@"v%@ · 支持移动 / 广电 / 联通 / 电信", verStr], 12, UIFontWeightRegular, [UIColor colorWithWhite:0.62 alpha:1]);
     ver.textAlignment = NSTextAlignmentCenter;
     [_rootStack addArrangedSubview:ver];
 }
@@ -1132,24 +1179,50 @@ static UIButton *MKBtn(NSString *title, UIColor *bg, UIColor *fg, CGFloat radius
     [self.navigationController pushViewController:[[DonateViewController alloc] init] animated:YES];
 }
 
-- (void)onSaveDonateDirect {
-    [self saveDonateImageToAlbum];
+- (UIImageView *)makeHomeQrViewForName:(NSString *)name tag:(NSInteger)tag {
+    NSString *p = [[NSBundle mainBundle] pathForResource:name ofType:@"jpg"];
+    UIImage *img = p ? [UIImage imageWithContentsOfFile:p] : nil;
+    UIImageView *iv = [[UIImageView alloc] initWithImage:img];
+    iv.tag = tag;
+    iv.contentMode = UIViewContentModeScaleAspectFit;
+    iv.backgroundColor = [UIColor whiteColor];
+    iv.layer.cornerRadius = 10;
+    iv.clipsToBounds = YES;
+    iv.layer.borderWidth = 0.5;
+    iv.layer.borderColor = [UIColor colorWithWhite:0.88 alpha:1].CGColor;
+    iv.translatesAutoresizingMaskIntoConstraints = NO;
+    iv.userInteractionEnabled = YES;
+    [iv addGestureRecognizer:[[UILongPressGestureRecognizer alloc] initWithTarget:self action:@selector(onSaveDonateGesture:)]];
+    return iv;
+}
+
+- (void)onSaveDonateBtn:(UIButton *)sender {
+    [self saveDonateImageToAlbumForKind:sender.tag];
 }
 
 - (void)onSaveDonateGesture:(UILongPressGestureRecognizer *)gr {
-    if (gr.state == UIGestureRecognizerStateBegan) [self saveDonateImageToAlbum];
+    if (gr.state == UIGestureRecognizerStateBegan) {
+        [self saveDonateImageToAlbumForKind:gr.view.tag];
+    }
 }
 
-- (void)saveDonateImageToAlbum {
-    NSString *p = [[NSBundle mainBundle] pathForResource:@"donate_qr" ofType:@"jpg"];
+- (void)saveDonateImageToAlbumForKind:(NSInteger)kind {
+    NSString *name = (kind == 2) ? @"donate_wechat_qr" : @"donate_qr";
+    NSString *p = [[NSBundle mainBundle] pathForResource:name ofType:@"jpg"];
     UIImage *img = p ? [UIImage imageWithContentsOfFile:p] : nil;
     if (!img) { [self showAlert:@"提示" msg:@"未找到收款码图片"]; return; }
-    UIImageWriteToSavedPhotosAlbum(img, self, @selector(donateImgSaved:didFinishSavingWithError:contextInfo:), NULL);
+    SEL cb = (kind == 2) ? @selector(donateWxSaved:didFinishSavingWithError:contextInfo:) : @selector(donateAliSaved:didFinishSavingWithError:contextInfo:);
+    UIImageWriteToSavedPhotosAlbum(img, self, cb, NULL);
 }
 
-- (void)donateImgSaved:(UIImage *)image didFinishSavingWithError:(NSError *)error contextInfo:(void *)contextInfo {
+- (void)donateAliSaved:(UIImage *)image didFinishSavingWithError:(NSError *)error contextInfo:(void *)contextInfo {
     if (error) [self showAlert:@"保存未成功" msg:[error localizedDescription] ?: @"请检查照片写入权限"];
-    else [self showAlert:@"已保存到相册" msg:@"收款码已存入相册，可直接扫码赞赏。"];
+    else [self showAlert:@"已保存到相册" msg:@"支付宝收款码已存入相册，可在支付宝「扫一扫」中识别。"];
+}
+
+- (void)donateWxSaved:(UIImage *)image didFinishSavingWithError:(NSError *)error contextInfo:(void *)contextInfo {
+    if (error) [self showAlert:@"保存未成功" msg:[error localizedDescription] ?: @"请检查照片写入权限"];
+    else [self showAlert:@"已保存到相册" msg:@"微信收款码已存入相册，可在微信「扫一扫」中识别。"];
 }
 
 - (void)onOpenGuide {
@@ -1164,25 +1237,25 @@ static UIButton *MKBtn(NSString *title, UIColor *bg, UIColor *fg, CGFloat radius
         "• 先确认开关：苹果官方配置默认隐藏「独立 5G」开关，本版开启时已把开关设为显示。请去上面第 2 条的位置确认「独立 5G」开关处于打开状态（不要手动关掉它）。\n"
         "• 开关打开了仍只有 4G 或普通 5G（NSA）：最常见原因是【卡贴当前处于 TMSI 解锁模式】。TMSI 模式借道激活，运营商核心网只允许 4G 和非独立 5G（NSA），做不了独立 5G（SA）鉴权。请进「设置 → 蜂窝网络 → SIM 卡应用程序」（卡贴菜单）查看当前解锁模式，若卡贴支持，切换为 IMSI 解锁或 QPE（或卡贴说明中支持 SA 的模式）重新解锁后再试。\n"
         "• 5GA（5G-Advanced）还需当地基站开通对应运营商的 5GA 频段（例如移动 n41 / n79 多载波聚合）且信号良好；当地只有普通 5G 覆盖时显示 5G 属正常。联通/电信 SA 也受当地基站与核心网策略影响。\n"
-        "• 【App 显示「已开启 5G/5GA」右上角却一直是 LTE（4G）？】如果以前用过其它改运营商工具，底层运营商包软链（如 Carrier1Bundle.bundle）可能被指向了 CarrierLab.bundle 测试包，与写入的 Overlay 冲突（App 检测到 Overlay 已写入所以亮绿灯，但基带读底层包起不来 SA）。本版开启时会自动清理这类异常软链并恢复官方运营商包（如 Unicom_cn.bundle），请重新点「开启 5G/5GA」写入并手动关机重启验证。\n\n"
+        "• 【App 显示「已开启 5G/5GA」右上角却一直是 LTE（4G）？】v1.3.6 恢复 1.3.1 稳定策略：不强行改动 CarrierLab.bundle 等卡贴承载软链（不同卡贴解锁环境依赖不同承载，强改反而会导致联通等运营商掉 LTE），并开启目录防回写锁防止配置被系统/卡贴回写。若掉 LTE：①确认已【手动关机再开机】；②若您正依赖 CarrierLab.bundle 做解锁，请先在本 App 点「恢复配置」回到最初原生状态并重启，再用卡贴菜单重新解锁后开启；③切勿混用 LockIPCC 的「重新刷入」去覆盖 PRI（会把版本刷回 6.0.161 并改掉相对路径，引发掉 4G）。\n\n"
         "## 4. 某张卡突然「无服务」怎么办？\n"
         "• 第一步：设置 → 蜂窝网络 → 点那张卡 → 关闭再打开「启用此号码」。\n"
         "• 第二步：若进卡贴菜单操作无反应，先点本卡「恢复配置」解除目录防回写锁，再进「设置 → 蜂窝网络 → SIM 卡应用程序」点一次「重启 SIM 卡」，等 10～20 秒。\n"
         "• 仍不行：重启手机让系统还原网络状态。\n\n"
         "## 5. 打不了电话（或电话和上网同时不能用）怎么办？\n"
-        "• 原理：上网走数据 APN，打电话需注册到运营商 IMS 语音网（归属域由运营商官方统一设定，如移动各号段 IMS 归属域统一为 mnc000 即 ims.mnc000.mcc460.3gppnetwork.org，不可照 IMSI 号段直拼 mnc007/mnc002）。归属域写错会导致能上网但打电话空信号或无法通话。\n"
+        "• 原理：上网走数据 APN，打电话需注册到运营商 IMS 语音网。各运营商归属域规则不同：移动统一为 mnc000（ims.mnc000.mcc460.3gppnetwork.org），绝不能按 IMSI 号段直拼 mnc007/mnc002（否则打不了电话）；联通和电信的归属域则按号段区分（如联通 46001 对应 mnc001、46009 对应 mnc009，电信 46003 对应 mnc003）。本版对移动保留官方 mnc000 不动，对联通/电信恢复 1.3.1 验证稳定的按号段对齐 IMSConfig.SIM 写法，并完整保留官方 Voice/Signaling/Media 信令参数。\n"
         "• 怎么查自己的 PLMN：打开拨号键盘输入 *3001#12345#* 并拨打，进入场测（Field Test）页面，找到 MCC+MNC（或 RPLMN / PLMN）字段，连起来就是 5 位 PLMN 码（如 46009）。双卡用户请确认场测里选的是对应那张卡（或先只插这一张卡查看最准）。\n"
-        "• 切换方法：点本卡右上角蓝色「更改 ▾」→「PLMN 归属域」。先试「自动」（最稳，由系统按 SIM 匹配），不行再手动换归属域：联通可在 46001 与 46009 间切换，电信选 46011。\n"
+        "• 切换方法：点本卡右上角蓝色「更改 ▾」→「PLMN 归属域」。先试「自动」（最稳，按本卡真实 SIM 号段匹配），不行再手动切换：联通可在 46001 / 46009 等号段间试，电信按您卡的真实号段（如 46003 / 46005 等，先用拨号键盘 *3001#12345#* 查准）选择。手动 PLMN 只调整写入参数，不会强行改动您的软链指向。\n"
         "• 【移动用户特别注意】：移动语音归属域（IMS CarrierDomain）统一是 mnc000.mcc460（对应 46000）！即使你用电脑查到 SIM 的 IMSI 号段是 46007 / 46002 / 46004，也不要直接填成 46007 归属域（mnc007 域名核心网常拒注，会越改越打不了电话）——移动请选「自动」或手动选 46000。\n"
-        "• 【恢复后系统显示成中国电信？】说明第一次安装本工具时拍的初始软链快照就指向了电信包（或指向了第三方 CarrierLab 目录），恢复时按原快照还原了。本版已加入异常软链智能纠偏：指向 CarrierLab 实验包或别家运营商官方包时会自动拨正为当前识别运营商的官方包。若仍未变，请在「设置 → 蜂窝网络」手动开关一次该卡号码，或检查双卡卡贴菜单里卡 1/卡 2 的运营商设定是否选错。\n"
+        "• 【恢复后系统显示成中国电信？】说明第一次安装本工具时拍的初始软链快照就指向了当时的包（例如卡贴当时指向的运营商包），恢复配置严格按原快照原样还原，不做额外纠偏。请先在卡贴菜单（SIM 卡应用程序）里确认卡 1/卡 2 设定的运营商是否正确并「重启 SIM 卡」，再手动关机重启；也可在「设置 → 蜂窝网络」手动开关一次该卡号码。\n"
         "• 注意：若 SIM 卡内置了 ISIM 身份模块或受卡贴语音策略限制，改 PLMN 可能不生效；也请确认号码已开通 VoLTE 高清通话。\n"
         "• 【连上网也不行、换遍 PLMN 都没用？】PLMN 归属域只管语音注册，管不了数据上网！电话和网一起断请按顺序查：\n"
         "1）先开「数据漫游」：设置 → 蜂窝网络 → 点这张卡 → 打开「数据漫游」开关，开关一次飞行模式（有锁机卡贴常被判成漫游，不开漫游会直接断数据）。\n"
         "2）排除卡本身停机或卡贴假信号：把 SIM 卡插到普通手机上看能否上网打电话（若也不行是欠费或运营商风控停机）；或进「SIM 卡应用程序」卡贴菜单点一次「重启 SIM 卡」。\n"
-        "3）测试原生环境：回本 App 对本卡点「恢复配置」→ 手动关机再开机，先别开启 5GA，看原生状态下能否恢复。若原生正常再重新点「自动」开启（本版已修复自动模式软链归位与 SupportedSIMs 号段不全问题）。\n\n"
+        "3）测试原生环境：回本 App 对本卡点「恢复配置」→ 手动关机再开机，先别开启 5GA，看原生状态下能否恢复。若原生正常再重新点「自动」开启（v1.3.6 不改动任何现存软链，只写入本运营商 Overlay 参数并开启防回写锁）。\n\n"
         "## 6. 四家运营商方案与安全说明\n"
         "• 广电：沿用已验证的官方 6.2.162 PRI + 广电官方配置流程。\n"
-        "• 移动 / 联通 / 电信：使用各运营商官方 74.0.2 完整参数（保留官方 IMS 信令参数与原生包软链），默认显示「独立 5G」开关；含双卡防串号保护（不覆盖另一张卡文件、保留双软链原生指向、不对系统目录加 uchg 锁）。\n"
+        "• 移动 / 联通 / 电信：v1.3.6 回归 1.3.1 稳定基线——已存在的软链一律不动（不合并双软链、不强改 CarrierLab.bundle 等卡贴承载），使用官方 74.0.2 纯净参数挂载官方 6.2.162 PRI（DerPri 版本与 6 层 ../ 路径写后真实读回校验）；默认显示「独立 5G」开关，VoNR 保持官方原值不强开；恢复 0555 + uchg 目录防回写锁防止配置被系统回写；双卡严格槽位识别，只写属于本运营商的已存在 Overlay 文件，绝不串写另一张卡或凭空新建文件。\n"
         "• 所有写入前都会自动备份原文件；任何一步写入失败会自动回滚到写入前状态。\n"
         "• 「恢复配置」只还原当前这一张卡的软链与配置文件，不会把另一张卡的配置内容回滚掉。\n\n"
         "## 7. 卡贴菜单改不动配置？\n"
