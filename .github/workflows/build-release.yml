@@ -26,7 +26,8 @@ concurrency:
 
 jobs:
   build:
-    runs-on: macos-15
+    # Intel (x86_64) macOS runner: no Apple Silicon queue, cross-compiles arm64 iOS binary fine
+    runs-on: macos-15-intel
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -112,7 +113,7 @@ jobs:
 
           ### 本版说明
           - 功能代码基线：上游 [biglod/iphone18promax5ga](https://github.com/biglod/iphone18promax5ga) v1.3.6，**未改动任何运营商配置引擎逻辑**。
-          - 新增 GitHub Actions 云端构建/发布工作流（\`.github/workflows/build-release.yml\`）：macOS runner + Xcode 工具链自动编译未签名 IPA，打 \`v*\` tag 时自动创建 Release 并附带 IPA。
+          - 新增 GitHub Actions 云端构建/发布工作流（\`.github/workflows/build-release.yml\`）：Intel macOS runner + Xcode 工具链自动交叉编译 arm64 未签名 IPA，打 \`v*\` tag 时自动创建 Release 并附带 IPA。
           - \`build_standalone.sh\` 支持 \`APP_VERSION\` / \`APP_BUILD\` 环境变量；本地无私有 LLVM 工具链时自动回退到 \`xcrun\` 的 iPhoneOS SDK 与 clang（本地离线工具链存在时仍优先使用）。
           - 版本号同步更新为 \`${VERSION}\`（Build ${BUILD_NUM}）。
 
