@@ -6,19 +6,30 @@
 - **适配备用（未经真机插卡实测）**：中国联通、中国电信按相同原理完成官方参数适配，不保证所有环境可用。
 - **适用前提**：美版**有锁**机器仍需配合原有可用的卡贴/解锁环境，**本工具不破解运营商网络锁**。
 
-## 未签名安装包下载（最新版 v1.3.6 · 构建 18）
+## 未签名安装包下载（最新版 v1.3.7 · 构建 19 · 云编译）
 请使用爱思助手 Apple ID 签名、AltStore / SideStore 等方式**使用你自己的账号自签**后安装（纯未签名包，不包含任何开发者证书/描述文件）。请勿使用他人证书代签的安装包。
-- **Release 直接下载（推荐）**：[Operator5GA_1.3.6_unsigned.ipa](https://github.com/biglod/iphone18promax5ga/releases/download/v1.3.6/Operator5GA_1.3.6_unsigned.ipa)
-- 仓库内文件下载：[packages/Operator5GA_1.3.6_unsigned.ipa](https://github.com/biglod/iphone18promax5ga/raw/refs/heads/main/packages/Operator5GA_1.3.6_unsigned.ipa)
-- 最新 Release 页面：[Releases · biglod/iphone18promax5ga](https://github.com/biglod/iphone18promax5ga/releases/latest)
+- **Release 直接下载（推荐）**：[Operator5GA_1.3.7_unsigned.ipa](https://github.com/563617356/iphone18promax5ga/releases/download/v1.3.7/Operator5GA_1.3.7_unsigned.ipa)
+- 最新 Release 页面：[Releases · 563617356/iphone18promax5ga](https://github.com/563617356/iphone18promax5ga/releases/latest)
+- 云编译工作流页面（可手动触发/查看构建日志）：[Build & Release Unsigned IPA](https://github.com/563617356/iphone18promax5ga/actions/workflows/build-release.yml)
 
 ### 历史版本下载
 | 版本 | 说明 | 下载 |
 | :--- | :--- | :--- |
-| v1.3.6（当前推荐） | 回归 1.3.1 稳定基线，恢复目录防回写锁与原生软链保护，新增微信赞赏码 | [Release](https://github.com/biglod/iphone18promax5ga/releases/tag/v1.3.6) / [IPA](https://github.com/biglod/iphone18promax5ga/releases/download/v1.3.6/Operator5GA_1.3.6_unsigned.ipa) |
-| v1.3.5 | 构建 16。注意：该版移除了目录防回写锁，部分环境下配置会被系统/卡贴回写导致联通过一阵掉回 LTE，建议升级到 v1.3.6 | [Release](https://github.com/biglod/iphone18promax5ga/releases/tag/v1.3.5) / [IPA](https://github.com/biglod/iphone18promax5ga/releases/download/v1.3.5/Operator5GA_1.3.5_unsigned.ipa) |
+| v1.3.7（当前推荐 · 云编译） | 功能代码与 v1.3.6 完全一致；新增 GitHub Actions 云端构建发布流程，Intel macOS runner 交叉编译 arm64 | [Release](https://github.com/563617356/iphone18promax5ga/releases/tag/v1.3.7) / [IPA](https://github.com/563617356/iphone18promax5ga/releases/download/v1.3.7/Operator5GA_1.3.7_unsigned.ipa) |
+| v1.3.6 | 回归 1.3.1 稳定基线，恢复目录防回写锁与原生软链保护，新增微信赞赏码（上游 [biglod/iphone18promax5ga](https://github.com/biglod/iphone18promax5ga) 发布） | [Release](https://github.com/biglod/iphone18promax5ga/releases/tag/v1.3.6) / [IPA](https://github.com/biglod/iphone18promax5ga/releases/download/v1.3.6/Operator5GA_1.3.6_unsigned.ipa) |
+| v1.3.5 | 构建 16。注意：该版移除了目录防回写锁，部分环境下配置会被系统/卡贴回写导致联通过一阵掉回 LTE，建议升级到 v1.3.6 及以上 | [Release](https://github.com/biglod/iphone18promax5ga/releases/tag/v1.3.5) / [IPA](https://github.com/biglod/iphone18promax5ga/releases/download/v1.3.5/Operator5GA_1.3.5_unsigned.ipa) |
 
-## 当前版本 v1.3.6 更新说明
+## 当前版本 v1.3.7 更新说明（云编译版）
+
+- **Bundle ID**：`com.cbn5g.helper.orbitb7636514`（与旧版一致，可直接覆盖安装，原备份保留）
+- **安装包**：`Operator5GA_1.3.7_unsigned.ipa`（未签名版，供爱思助手等自签）
+- **更新内容**：
+  - **功能代码与 v1.3.6 完全一致**（运营商配置引擎未做任何逻辑改动，请继续参考下方 v1.3.6 的说明与操作步骤）。
+  - 新增 GitHub Actions 云端构建/发布工作流 `.github/workflows/build-release.yml`：在 **Intel macOS runner**（`macos-15-intel`，无 Apple Silicon 排队）上使用 Xcode 官方 iPhoneOS SDK / clang 交叉编译 arm64 未签名 IPA，推送 `v*` tag 或手动触发即自动创建 Release 并附带 IPA。
+  - `build_standalone.sh` 支持 `APP_VERSION` / `APP_BUILD` 环境变量覆盖版本号；本地存在私有 `toolchain/`（LLVM17 + iPhoneOS16.5 SDK）时仍优先离线工具链，否则自动回退到 `xcrun`。
+  - 版本号同步为 `1.3.7`（Build `19`）；SHA256 与文件大小以对应 Release 说明为准（每次构建压缩时间戳不同，哈希会有差异，属正常现象）。
+
+## v1.3.6 更新说明（v1.3.7 功能代码与之一致）
 
 - **Bundle ID**：`com.cbn5g.helper.orbitb7636514`（与旧版一致，可直接覆盖安装，原备份保留）
 - **安装包**：`Operator5GA_1.3.6_unsigned.ipa`（未签名版，供爱思助手等自签）
@@ -61,7 +72,7 @@
 3. 保留卡贴与系统现有的软链架子不动，只写属于本运营商的已存在 Overlay 文件，并在写入成功后开启 5 个目录的 `0555 + uchg` 防回写保护，防止系统或卡贴回写配置导致掉 LTE。
 
 ## 使用方法
-1. 用你自己的 Apple ID 自签 `packages/Operator5GA_1.3.6_unsigned.ipa` 并安装（证书 7 天有效足够完成写入）。
+1. 用你自己的 Apple ID 自签 `Operator5GA_1.3.7_unsigned.ipa`（见上方 Release 下载，或 `packages/` 内历史版本）并安装（证书 7 天有效足够完成写入）。
 2. 打开 App（纯本地运行，无任何联网上报），主页自动识别卡 1 / 卡 2 运营商。
 3. 点击对应卡片 **「开启 5G/5GA」**，工具会在写入前自动备份原配置并显示进度。PLMN 默认建议选「自动」（移动 IMS 归属域统一为 `mnc000` 不可直填 IMSI 号段；联通/电信自动按本卡真实号段匹配归属域）。
 4. 写入成功后 **手动关机再开机**（滑动关机，等屏幕全黑约 10 秒后再按电源键开机）。
