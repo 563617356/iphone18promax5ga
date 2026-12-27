@@ -513,6 +513,7 @@ static BOOL SA_CopyDirTree(NSString *src, NSString *dst, NSMutableArray<NSString
 @interface StandaloneEngine ()
 @property (nonatomic, copy, nullable) NSString *tmpPlmnOverride; // 仅 USB 单次 install 指令临时生效，不写入持久偏好
 - (NSDictionary *)planOverlayTargetsForCarrierInfo:(NSDictionary *)info logPlan:(BOOL)logPlan;
+- (NSString *)officialBundleIfAbnormalLinkForCarrierType:(NSString *)cType currentResolvedPath:(NSString *)curAbs;
 @property (nonatomic, assign) BOOL usbTaskRunning;
 @property (nonatomic, strong) NSString *lastUsbTaskId;
 @property (nonatomic, strong) NSTimer *usbTimer;
@@ -699,6 +700,29 @@ static BOOL SA_CopyDirTree(NSString *src, NSString *dst, NSMutableArray<NSString
         [kPrefsLinkDir stringByAppendingPathComponent:[NSString stringWithFormat:@"com.apple.operator_%@.plist", s]],
         [kBundleLinksDir stringByAppendingPathComponent:@"CarrierDefault.bundle"]
     ];
+}
+
+// 只纠铁证如山的异常软链：1) 指向 CarrierLab.bundle 实验室/第三方目录；2) 指向明确属于其它运营商的官方包（如联通卡指向电信包导致显示中国电信）
+- (NSString *)officialBundleIfAbnormalLinkForCarrierType:(NSString *)cType currentResolvedPath:(NSString *)curAbs {
+    if (![cType isKindOfClass:[NSString class]] || cType.length == 0 || [cType isEqualToString:@"unknown"] || [cType isEqualToString:@"cbn"]) return nil;
+    if (curAbs.length == 0) return nil;
+    NSString *sysDefault = nil;
+    if ([cType isEqualToString:@"cmcc"]) sysDefault = @"/System/Library/Carrier Bundles/iPhone/CMCC_cn.bundle";
+    else if ([cType isEqualToString:@"unicom"]) sysDefault = @"/System/Library/Carrier Bundles/iPhone/Unicom_cn.bundle";
+    else if ([cType isEqualToString:@"telecom"]) sysDefault = @"/System/Library/Carrier Bundles/iPhone/ChinaTelecom_USIM_cn.bundle";
+    if (!sysDefault.length) return nil;
+
+    BOOL isLab = [curAbs containsString:@"CarrierLab.bundle"];
+    BOOL otherCarrier = NO;
+    if ([cType isEqualToString:@"cmcc"] && ([curAbs containsString:@"ChinaTelecom"] || [curAbs containsString:@"Unicom_cn"])) otherCarrier = YES;
+    if ([cType isEqualToString:@"unicom"] && ([curAbs containsString:@"ChinaTelecom"] || [curAbs containsString:@"CMCC_cn"])) otherCarrier = YES;
+    if ([cType isEqualToString:@"telecom"] && ([curAbs containsString:@"Unicom_cn"] || [curAbs containsString:@"CMCC_cn"])) otherCarrier = YES;
+
+    if (isLab || otherCarrier) {
+        struct stat st;
+        if (SA_Lstat(sysDefault, &st) || [[NSFileManager defaultManager] fileExistsAtPath:sysDefault]) return sysDefault;
+    }
+    return nil;
 }
 
 - (NSArray<NSDictionary *> *)bundledAssetsSpec {
@@ -2365,6 +2389,19 @@ static BOOL SA_CopyDirTree(NSString *src, NSString *dst, NSMutableArray<NSString
 
         if (ok) {
             [self log:@"✅ 卡 %@（%@）已恢复原配置：软链与 Overlay 已回滚到最早写入前状态。另一张卡配置内容未改动（公共目录写入权限已恢复原生）。请【手动关机再开机】生效。", s, info[@"title"]];
+            // 保护性兜底：若初次备份时软链本身就指向 CarrierLab 实验包或别家运营商官方包，恢复后做最小纠偏（不加 0555 锁，保持恢复后的解锁状态）
+            for (NSString *lp in @[myLinks[0], myLinks[1]]) {
+                NSString *curAbsNow = SA_ResolvedLinkAbsPath(lp);
+                NSString *abnFix = [self officialBundleIfAbnormalLinkForCarrierType:cType currentResolvedPath:curAbsNow];
+                if (abnFix.length) {
+                    wq_grant(kBundleLinksDir);
+                    NSString *fixErr = nil;
+                    SA_PrepareDirWritable(kBundleLinksDir, nil, &fixErr);
+                    if (SA_SafeSymlink(lp, abnFix, &fixErr)) {
+                        [self log:@"  ✅ 已顺带纠正异常初始 Bundle 软链：%@（原指向 %@） -> %@", lp.lastPathComponent, curAbsNow, abnFix];
+                    }
+                }
+            }
             return YES;
         } else {
             if (error) *error = rbErr ?: SA_MakeError(@"回滚执行未完全成功，请查看运行日志。");
@@ -2464,7 +2501,7 @@ static BOOL SA_SafeSymlink(NSString *linkPath, NSString *targetPath, NSString **
     @try {
         NSDictionary *info = [self carrierInfoForSlot:s forcedType:cType];
         NSArray *spec = [self bundledAssetsSpecForCarrierType:cType];
-        [self log:@"══ 开始写入 %@（卡 %@）5G/5GA 专属方案（v1.3.4 官方底稿+号段/PLMN修复版）══", info[@"title"], s];
+        [self log:@"══ 开始写入 %@（卡 %@）5G/5GA 专属方案（v1.3.5 官方底稿+基带包/号段修复版）══", info[@"title"], s];
 
         if (![@[@"cmcc", @"unicom", @"telecom"] containsObject:cType] || spec.count == 0) {
             if (error) *error = SA_MakeError([NSString stringWithFormat:@"未找到 %@ 的内置官方参数素材，已安全中止（未做任何改动）。", info[@"title"] ?: @"该运营商"]);
@@ -2802,7 +2839,15 @@ static BOOL SA_SafeSymlink(NSString *linkPath, NSString *targetPath, NSString **
             for (NSString *lp in @[myLinks[0], myLinks[1]]) {
                 NSString *curAbs = SA_ResolvedLinkAbsPath(lp);
                 NSString *curLnk = SA_ReadLink(lp) ?: @"";
-                if ((curAbs.length && [curAbs isEqualToString:priDir]) || [curLnk rangeOfString:priDir.lastPathComponent].location != NSNotFound) {
+                NSString *abnFix = [self officialBundleIfAbnormalLinkForCarrierType:cType currentResolvedPath:curAbs];
+                if (abnFix.length) {
+                    wq_grant(kBundleLinksDir);
+                    if (!SA_SafeSymlink(lp, abnFix, &posixErr)) {
+                        ok = NO; failReason = [NSString stringWithFormat:@"归位异常 Bundle 软链 %@ 失败：%@", lp.lastPathComponent, posixErr ?: @""];
+                        break;
+                    }
+                    [self log:@"  ✅ 已清理异常 Bundle 软链并恢复官方运营商包：%@（原指向 %@）-> %@", lp.lastPathComponent, curAbs, abnFix];
+                } else if ((curAbs.length && [curAbs isEqualToString:priDir]) || [curLnk rangeOfString:priDir.lastPathComponent].location != NSNotFound) {
                     if (!SA_SafeSymlink(lp, sysBundleDefault, &posixErr)) {
                         ok = NO; failReason = [NSString stringWithFormat:@"归位软链 %@ 失败：%@", lp.lastPathComponent, posixErr ?: @""];
                         break;
@@ -2936,7 +2981,7 @@ static BOOL SA_SafeSymlink(NSString *linkPath, NSString *targetPath, NSString **
     uname(&un);
     NSDateFormatter *df = [[NSDateFormatter alloc] init];
     df.dateFormat = @"yyyy-MM-dd HH:mm:ss";
-    [r appendFormat:@"══ 运营商5GA助手 1.3.4 明文深度体检报告 ══\n"];
+    [r appendFormat:@"══ 运营商5GA助手 1.3.5 明文深度体检报告 ══\n"];
     [r appendFormat:@"时间：%@\n设备硬件代号：%s\n系统目录提权：%@\n\n",
         [df stringFromDate:[NSDate date]], un.machine, granted ? @"已申请基础授权（成功）" : @"未提权/基础授权未通过"];
 

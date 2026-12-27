@@ -386,7 +386,7 @@ static UIButton *MKBtn(NSString *title, UIColor *bg, UIColor *fg, CGFloat radius
 
 - (void)viewDidLoad {
     [super viewDidLoad];
-    CBNTraceLog(@"ViewController v1.3.4 clean UI viewDidLoad enter");
+    CBNTraceLog(@"ViewController v1.3.5 clean UI viewDidLoad enter");
     self.title = @"5GA 助手";
     self.view.backgroundColor = CBNBg();
     self.view.overrideUserInterfaceStyle = UIUserInterfaceStyleLight;
@@ -615,7 +615,7 @@ static UIButton *MKBtn(NSString *title, UIColor *bg, UIColor *fg, CGFloat radius
     [bLogs addTarget:self action:@selector(onOpenLogs) forControlEvents:UIControlEventTouchUpInside];
     [_rootStack addArrangedSubview:bLogs];
 
-    UILabel *ver = MKLabel(@"v1.3.4 · 支持移动 / 广电 / 联通 / 电信", 12, UIFontWeightRegular, [UIColor colorWithWhite:0.62 alpha:1]);
+    UILabel *ver = MKLabel(@"v1.3.5 · 支持移动 / 广电 / 联通 / 电信", 12, UIFontWeightRegular, [UIColor colorWithWhite:0.62 alpha:1]);
     ver.textAlignment = NSTextAlignmentCenter;
     [_rootStack addArrangedSubview:ver];
 }
@@ -781,6 +781,7 @@ static UIButton *MKBtn(NSString *title, UIColor *bg, UIColor *fg, CGFloat radius
     SimCardBox *b = [self boxForSlot:slot];
     if (!b || ![st isKindOfClass:[NSDictionary class]]) return;
     NSString *cType = st[@"carrier_type"] ?: @"unknown";
+    NSString *simMc = st[@"sim_mccmnc"] ?: @"";
     NSString *title = [eng carrierTitleForType:cType];
     if ([cType isEqualToString:@"unknown"]) title = @"未识别";
     b.titleLabel.text = title;
@@ -791,15 +792,19 @@ static UIButton *MKBtn(NSString *title, UIColor *bg, UIColor *fg, CGFloat radius
         b.statusLabel.text = @"● 已开启 5G/5GA";
         b.statusLabel.textColor = CBNGreen();
     } else if (!ovRead) {
-        b.statusLabel.text = @"… 状态读取中（点此处立即刷新）";
-        b.statusLabel.textColor = [UIColor colorWithRed:0.85 green:0.50 blue:0.06 alpha:1.0];
+        if ([cType isEqualToString:@"unknown"] && simMc.length == 0) {
+            b.statusLabel.text = @"○ 未检测到 SIM 卡或软链未就绪";
+            b.statusLabel.textColor = CBNSub();
+        } else {
+            b.statusLabel.text = @"○ 配置待读取（点此处授权刷新）";
+            b.statusLabel.textColor = [UIColor colorWithRed:0.85 green:0.50 blue:0.06 alpha:1.0];
+        }
     } else {
         b.statusLabel.text = @"○ 未开启";
         b.statusLabel.textColor = CBNSub();
     }
 
     NSString *priVer = st[@"pri_version"] ?: @"";
-    NSString *simMc = st[@"sim_mccmnc"] ?: @"";
     NSMutableString *sub = [NSMutableString string];
     if (simMc.length) [sub appendFormat:@"识别码 %@", simMc];
     if (ready && priVer.length && ![priVer hasPrefix:@"未读取"] && ![priVer hasPrefix:@"系统默认"]) {
@@ -868,7 +873,7 @@ static UIButton *MKBtn(NSString *title, UIColor *bg, UIColor *fg, CGFloat radius
     NSString *curPlmn = [[NSUserDefaults standardUserDefaults] stringForKey:[NSString stringWithFormat:@"plmn_pref_%@", slot]] ?: @"auto";
     NSString *cType = [eng normalizeCarrierType:[self manualTypeForSlot:slot] forSlot:slot];
     UIAlertController *a = [UIAlertController alertControllerWithTitle:@"选择 PLMN 归属域（影响打电话 IMS 注册）"
-                                                              message:@"默认“自动”由系统按 SIM 卡真实 IMSI 匹配。查 PLMN：拨号键盘输入 *3001#12345#* 后拨打，在场测页查看 MCC+MNC（如 46009）。若打不了电话可切换 PLMN 写入后重启测试。"
+                                                              message:@"默认“自动”最稳（IMSI 号段≠语音归属域！例如移动 46007/46002 卡语音归属域通常是 46000，照 IMSI 直填会打不了电话）。查驻留 PLMN：拨号输入 *3001#12345#* 后拨打查看 MCC+MNC。"
                                                        preferredStyle:UIAlertControllerStyleActionSheet];
     __weak typeof(self) ws = self;
 
@@ -1158,7 +1163,8 @@ static UIButton *MKBtn(NSString *title, UIColor *bg, UIColor *fg, CGFloat radius
         "## 3. 联通/电信没有独立 5G（SA）？或没有 5GA、掉回 4G？\n"
         "• 先确认开关：苹果官方配置默认隐藏「独立 5G」开关，本版开启时已把开关设为显示。请去上面第 2 条的位置确认「独立 5G」开关处于打开状态（不要手动关掉它）。\n"
         "• 开关打开了仍只有 4G 或普通 5G（NSA）：最常见原因是【卡贴当前处于 TMSI 解锁模式】。TMSI 模式借道激活，运营商核心网只允许 4G 和非独立 5G（NSA），做不了独立 5G（SA）鉴权。请进「设置 → 蜂窝网络 → SIM 卡应用程序」（卡贴菜单）查看当前解锁模式，若卡贴支持，切换为 IMSI 解锁或 QPE（或卡贴说明中支持 SA 的模式）重新解锁后再试。\n"
-        "• 5GA（5G-Advanced）还需当地基站开通对应运营商的 5GA 频段（例如移动 n41 / n79 多载波聚合）且信号良好；当地只有普通 5G 覆盖时显示 5G 属正常。联通/电信 SA 也受当地基站与核心网策略影响。\n\n"
+        "• 5GA（5G-Advanced）还需当地基站开通对应运营商的 5GA 频段（例如移动 n41 / n79 多载波聚合）且信号良好；当地只有普通 5G 覆盖时显示 5G 属正常。联通/电信 SA 也受当地基站与核心网策略影响。\n"
+        "• 【App 显示「已开启 5G/5GA」右上角却一直是 LTE（4G）？】如果以前用过其它改运营商工具，底层运营商包软链（如 Carrier1Bundle.bundle）可能被指向了 CarrierLab.bundle 测试包，与写入的 Overlay 冲突（App 检测到 Overlay 已写入所以亮绿灯，但基带读底层包起不来 SA）。本版开启时会自动清理这类异常软链并恢复官方运营商包（如 Unicom_cn.bundle），请重新点「开启 5G/5GA」写入并手动关机重启验证。\n\n"
         "## 4. 某张卡突然「无服务」怎么办？\n"
         "• 第一步：设置 → 蜂窝网络 → 点那张卡 → 关闭再打开「启用此号码」。\n"
         "• 第二步：若进卡贴菜单操作无反应，先点本卡「恢复配置」解除目录防回写锁，再进「设置 → 蜂窝网络 → SIM 卡应用程序」点一次「重启 SIM 卡」，等 10～20 秒。\n"
@@ -1166,7 +1172,9 @@ static UIButton *MKBtn(NSString *title, UIColor *bg, UIColor *fg, CGFloat radius
         "## 5. 打不了电话（或电话和上网同时不能用）怎么办？\n"
         "• 原理：上网走数据 APN，打电话需注册到运营商 IMS 语音网（归属域与 PLMN 绑定，如联通 46001/46009、移动 46000/46002）。PLMN 不匹配会导致能上网但打不了电话。\n"
         "• 怎么查自己的 PLMN：打开拨号键盘输入 *3001#12345#* 并拨打，进入场测（Field Test）页面，找到 MCC+MNC（或 RPLMN / PLMN）字段，连起来就是 5 位 PLMN 码（如 46009）。双卡用户请确认场测里选的是对应那张卡（或先只插这一张卡查看最准）。\n"
-        "• 切换方法：点本卡右上角蓝色「更改 ▾」→「PLMN 归属域」。先试「自动」（由系统按 SIM 匹配），不行再手动换具体 PLMN（如 46009 与 46001 互换、移动换 46002 / 46008 / 46000），选好后重新点「开启 5G/5GA」写入并【关机重启】。\n"
+        "• 切换方法：点本卡右上角蓝色「更改 ▾」→「PLMN 归属域」。先试「自动」（最稳，由系统按 SIM 匹配），不行再手动换归属域：联通可在 46001 与 46009 间切换，电信选 46011。\n"
+        "• 【移动用户特别注意】：移动语音归属域（IMS CarrierDomain）统一是 mnc000.mcc460（对应 46000）！即使你用电脑查到 SIM 的 IMSI 号段是 46007 / 46002 / 46004，也不要直接填成 46007 归属域（mnc007 域名核心网常拒注，会越改越打不了电话）——移动请选「自动」或手动选 46000。\n"
+        "• 【恢复后系统显示成中国电信？】说明第一次安装本工具时拍的初始软链快照就指向了电信包（或指向了第三方 CarrierLab 目录），恢复时按原快照还原了。本版已加入异常软链智能纠偏：指向 CarrierLab 实验包或别家运营商官方包时会自动拨正为当前识别运营商的官方包。若仍未变，请在「设置 → 蜂窝网络」手动开关一次该卡号码，或检查双卡卡贴菜单里卡 1/卡 2 的运营商设定是否选错。\n"
         "• 注意：若 SIM 卡内置了 ISIM 身份模块或受卡贴语音策略限制，改 PLMN 可能不生效；也请确认号码已开通 VoLTE 高清通话。\n"
         "• 【连上网也不行、换遍 PLMN 都没用？】PLMN 归属域只管语音注册，管不了数据上网！电话和网一起断请按顺序查：\n"
         "1）先开「数据漫游」：设置 → 蜂窝网络 → 点这张卡 → 打开「数据漫游」开关，开关一次飞行模式（有锁机卡贴常被判成漫游，不开漫游会直接断数据）。\n"
