@@ -970,6 +970,9 @@ static BOOL SA_CopyDirTree(NSString *src, NSString *dst, NSMutableArray<NSString
     NSArray *list = [self mccmncListForCarrierType:type];
     NSString *mccmnc = list.count ? list[0] : simCode;
     if (simCode.length >= 5 && [list containsObject:simCode]) mccmnc = simCode;
+    NSString *plmnPref = [[NSUserDefaults standardUserDefaults] stringForKey:[NSString stringWithFormat:@"plmn_pref_%@", s]] ?: @"auto";
+    BOOL plmnManual = (plmnPref.length == 5 && [list containsObject:plmnPref]);
+    if (plmnManual) mccmnc = plmnPref;
 
     NSString *bName = [self bundleNameForCarrierType:type];
     NSString *baseSys = @"/System/Library/Carrier Bundles/iPhone";
@@ -986,6 +989,8 @@ static BOOL SA_CopyDirTree(NSString *src, NSString *dst, NSMutableArray<NSString
         @"mccmnc": mccmnc ?: @"",
         @"mccmncList": list,
         @"simMCCMNC": simCode,
+        @"plmnManual": @(plmnManual),
+        @"plmnPref": plmnPref ?: @"auto",
         @"bundleName": bName ?: @"",
         @"bundlePath": bundlePath ?: @"",
         @"bundleFound": @(bundleFound)
@@ -2454,7 +2459,7 @@ static BOOL SA_SafeSymlink(NSString *linkPath, NSString *targetPath, NSString **
     @try {
         NSDictionary *info = [self carrierInfoForSlot:s forcedType:cType];
         NSArray *spec = [self bundledAssetsSpecForCarrierType:cType];
-        [self log:@"══ 开始写入 %@（卡 %@）5G/5GA 专属方案（v1.2.3 官方纯净底稿版）══", info[@"title"], s];
+        [self log:@"══ 开始写入 %@（卡 %@）5G/5GA 专属方案（v1.3.3 官方底稿+PLMN适配版）══", info[@"title"], s];
 
         if (![@[@"cmcc", @"unicom", @"telecom"] containsObject:cType] || spec.count == 0) {
             if (error) *error = SA_MakeError([NSString stringWithFormat:@"未找到 %@ 的内置官方参数素材，已安全中止（未做任何改动）。", info[@"title"] ?: @"该运营商"]);
@@ -2677,32 +2682,40 @@ static BOOL SA_SafeSymlink(NSString *linkPath, NSString *targetPath, NSString **
             finalDict[@"DerPriFileVersion"] = officialPriVer;
             finalDict[@"DerPriFileName"] = priRel;
 
-            // 联通/电信按本卡真实 SIM MCCMNC 对齐 SupportedSIMs 与运行时 IMSConfig.SIM 域名（移动保持已验证原件原样不动）
-            if (![cType isEqualToString:@"cmcc"]) {
-                NSString *simCode = info[@"simMCCMNC"] ?: @"";
-                NSArray *mccArr = [self mccmncListForCarrierType:cType];
-                BOOL simValid = (simCode.length >= 5 && [mccArr containsObject:simCode]);
-                NSString *useMcc = simValid ? simCode : (mccArr.firstObject ?: (info[@"mccmnc"] ?: @"46001"));
+            BOOL plmnManual = [info[@"plmnManual"] boolValue];
+            if (plmnManual) {
+                // 用户手动指定 PLMN：精确对齐 IMS 归属域 CarrierDomain 与 SupportedSIMs（移动/联通/电信通用）
+                NSString *useMcc = info[@"mccmnc"] ?: @"";
                 if (useMcc.length >= 5) {
                     NSString *mcc3 = [useMcc substringToIndex:3];
                     NSInteger mncInt = [[useMcc substringFromIndex:3] integerValue];
                     NSString *mnc3 = [NSString stringWithFormat:@"%03ld", (long)mncInt];
                     NSString *domain = [NSString stringWithFormat:@"ims.mnc%@.mcc%@.3gppnetwork.org", mnc3, mcc3];
 
-                    if ([finalDict[@"SupportedSIMs"] isKindOfClass:[NSArray class]] && simValid && ![finalDict[@"SupportedSIMs"] containsObject:simCode]) {
+                    if ([finalDict[@"SupportedSIMs"] isKindOfClass:[NSArray class]] && ![finalDict[@"SupportedSIMs"] containsObject:useMcc]) {
                         NSMutableArray *simsArr = [finalDict[@"SupportedSIMs"] mutableCopy];
-                        [simsArr addObject:simCode];
+                        [simsArr insertObject:useMcc atIndex:0];
                         finalDict[@"SupportedSIMs"] = simsArr;
                     }
 
                     NSMutableDictionary *imsD = [finalDict[@"IMSConfig"] isKindOfClass:[NSDictionary class]] ? [finalDict[@"IMSConfig"] mutableCopy] : [NSMutableDictionary dictionary];
                     NSMutableDictionary *imsSim = [imsD[@"SIM"] isKindOfClass:[NSDictionary class]] ? [imsD[@"SIM"] mutableCopy] : [NSMutableDictionary dictionary];
-                    if (!imsSim[@"impuFormat"]) imsSim[@"impuFormat"] = @[@"imsi@carrierDomain"];
-                    if (!imsSim[@"impiFormat"]) imsSim[@"impiFormat"] = @"imsi@carrierDomain";
+                    imsSim[@"impuFormat"] = @[@"imsi@carrierDomain"];
+                    imsSim[@"impiFormat"] = @"imsi@carrierDomain";
                     imsSim[@"CarrierDomain"] = domain;
                     imsD[@"SIM"] = imsSim;
                     finalDict[@"IMSConfig"] = imsD;
-                    [self log:@"  已按当前 SIM（%@）对齐 SupportedSIMs 与 IMS 域名：%@", simValid ? simCode : @"自动默认码", domain];
+                    [self log:@"  已按手动指定 PLMN（%@）精确写入 IMS 归属域：%@", useMcc, domain];
+                }
+            } else {
+                // 自动模式：严格保留官方底稿原生 IMS 结构，不硬编码 CarrierDomain（防止读不到 SIM 码时兜底写死 mnc001 导致 46009 等号码无法打电话）
+                if ([cType isEqualToString:@"unicom"] && [finalDict[@"IMSConfig"] isKindOfClass:[NSDictionary class]]) {
+                    NSMutableDictionary *imsD = [finalDict[@"IMSConfig"] mutableCopy];
+                    [imsD removeObjectForKey:@"SIM"];
+                    finalDict[@"IMSConfig"] = imsD;
+                    [self log:@"  联通自动模式：恢复官方原生 IMS 配置（不硬编码 CarrierDomain），由系统按 SIM 真实 IMSI 自动匹配归属域。"];
+                } else {
+                    [self log:@"  自动模式：保留官方底稿原生 IMS 归属域参数（未手动指定 PLMN）。"];
                 }
             }
 
@@ -2778,7 +2791,31 @@ static BOOL SA_SafeSymlink(NSString *linkPath, NSString *targetPath, NSString **
                 }
             }
 
-            if (ok) {
+            BOOL plmnManualLink = [info[@"plmnManual"] boolValue];
+            if (ok && plmnManualLink) {
+                NSString *plmn = info[@"mccmnc"] ?: @"";
+                NSString *targetOv = nil;
+                NSString *prefer74 = [kOverlayDir stringByAppendingPathComponent:[NSString stringWithFormat:@"device+carrier+%@+%@+74.0.2.plist", plmn, hw]];
+                if ([ovWriteList containsObject:prefer74]) {
+                    targetOv = prefer74;
+                } else {
+                    for (NSString *p in ovWriteList) {
+                        if ([p.lastPathComponent hasPrefix:[NSString stringWithFormat:@"device+carrier+%@+", plmn]]) { targetOv = p; break; }
+                    }
+                }
+                if (!targetOv.length) targetOv = targetOverlay;
+                if (targetOv.length) {
+                    for (NSString *lp in @[myLinks[2], myLinks[3]]) {
+                        SA_PrepareDirWritable([lp stringByDeletingLastPathComponent], createdDirs, &posixErr);
+                        wq_grant([lp stringByDeletingLastPathComponent]);
+                        if (!SA_SafeSymlink(lp, targetOv, &posixErr)) {
+                            ok = NO; failReason = [NSString stringWithFormat:@"手动 PLMN 软链指向失败 %@：%@", lp.lastPathComponent, posixErr ?: @""];
+                            break;
+                        }
+                        [self log:@"  ✅ 已按手动 PLMN（%@）设置 Overlay 软链：%@ -> %@", plmn, lp.lastPathComponent, targetOv.lastPathComponent];
+                    }
+                }
+            } else if (ok) {
                 for (NSString *lp in @[myLinks[2], myLinks[3]]) {
                     if (SA_ReadLink(lp).length > 0) {
                         [self log:@"  保留现有 Overlay 软链指向不动：%@ -> %@", lp.lastPathComponent, SA_ReadLink(lp)];
@@ -2846,7 +2883,7 @@ static BOOL SA_SafeSymlink(NSString *linkPath, NSString *targetPath, NSString **
     uname(&un);
     NSDateFormatter *df = [[NSDateFormatter alloc] init];
     df.dateFormat = @"yyyy-MM-dd HH:mm:ss";
-    [r appendFormat:@"══ 运营商5GA助手 1.3.2 明文深度体检报告 ══\n"];
+    [r appendFormat:@"══ 运营商5GA助手 1.3.3 明文深度体检报告 ══\n"];
     [r appendFormat:@"时间：%@\n设备硬件代号：%s\n系统目录提权：%@\n\n",
         [df stringFromDate:[NSDate date]], un.machine, granted ? @"已申请基础授权（成功）" : @"未提权/基础授权未通过"];
 

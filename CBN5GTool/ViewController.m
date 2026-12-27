@@ -386,7 +386,7 @@ static UIButton *MKBtn(NSString *title, UIColor *bg, UIColor *fg, CGFloat radius
 
 - (void)viewDidLoad {
     [super viewDidLoad];
-    CBNTraceLog(@"ViewController v1.3.2 clean UI viewDidLoad enter");
+    CBNTraceLog(@"ViewController v1.3.3 clean UI viewDidLoad enter");
     self.title = @"5GA 助手";
     self.view.backgroundColor = CBNBg();
     self.view.overrideUserInterfaceStyle = UIUserInterfaceStyleLight;
@@ -515,7 +515,7 @@ static UIButton *MKBtn(NSString *title, UIColor *bg, UIColor *fg, CGFloat radius
     [guideBtn setTitleColor:CBNInk() forState:UIControlStateNormal];
     guideBtn.titleLabel.font = [UIFont systemFontOfSize:17 weight:UIFontWeightSemibold];
     guideBtn.contentHorizontalAlignment = UIControlContentHorizontalAlignmentLeft;
-    [guideBtn addTarget:self action:@selector(onOpenGuide) forControlEvents:UIControlEventTouchUpInside];
+    guideBtn.userInteractionEnabled = NO; // 仅作外观显示，点击事件交给整张 guideCard 处理（整卡任意位置可点）
 
     UILabel *gArrow = MKLabel(@"›", 26, UIFontWeightRegular, CBNSub());
     gArrow.userInteractionEnabled = NO;
@@ -537,6 +537,10 @@ static UIButton *MKBtn(NSString *title, UIColor *bg, UIColor *fg, CGFloat radius
         [gSub.bottomAnchor constraintEqualToAnchor:guideCard.bottomAnchor constant:-12],
         [guideCard.heightAnchor constraintGreaterThanOrEqualToConstant:72]
     ]];
+    guideCard.userInteractionEnabled = YES;
+    [guideCard addGestureRecognizer:[[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(onOpenGuide)]];
+    guideCard.accessibilityTraits = UIAccessibilityTraitButton;
+    guideCard.accessibilityHint = @"点击查看常见问题与电话排查方法";
     [_rootStack addArrangedSubview:guideCard];
 
     // 赞赏码直接放在主页展示（不收进子页面）
@@ -611,7 +615,7 @@ static UIButton *MKBtn(NSString *title, UIColor *bg, UIColor *fg, CGFloat radius
     [bLogs addTarget:self action:@selector(onOpenLogs) forControlEvents:UIControlEventTouchUpInside];
     [_rootStack addArrangedSubview:bLogs];
 
-    UILabel *ver = MKLabel(@"v1.3.2 · 支持移动 / 广电 / 联通 / 电信", 12, UIFontWeightRegular, [UIColor colorWithWhite:0.62 alpha:1]);
+    UILabel *ver = MKLabel(@"v1.3.3 · 支持移动 / 广电 / 联通 / 电信", 12, UIFontWeightRegular, [UIColor colorWithWhite:0.62 alpha:1]);
     ver.textAlignment = NSTextAlignmentCenter;
     [_rootStack addArrangedSubview:ver];
 }
@@ -801,6 +805,14 @@ static UIButton *MKBtn(NSString *title, UIColor *bg, UIColor *fg, CGFloat radius
         if (sub.length) [sub appendString:@" · "];
         [sub appendString:@"未读到 SIM 码可点「更改」"];
     }
+    NSString *plmnPref = [[NSUserDefaults standardUserDefaults] stringForKey:[NSString stringWithFormat:@"plmn_pref_%@", slot]] ?: @"auto";
+    if (plmnPref.length == 5) {
+        NSInteger v = plmnPref.integerValue;
+        if (v >= 46000 && v <= 46020 && [plmnPref hasPrefix:@"46"]) {
+            if (sub.length) [sub appendString:@" · "];
+            [sub appendFormat:@"PLMN %@", plmnPref];
+        }
+    }
     b.subStatusLabel.text = sub;
     b.subStatusLabel.hidden = (sub.length == 0);
 }
@@ -834,9 +846,87 @@ static UIButton *MKBtn(NSString *title, UIColor *bg, UIColor *fg, CGFloat radius
             });
         }]];
     }
+    NSString *curPlmn = [[NSUserDefaults standardUserDefaults] stringForKey:[NSString stringWithFormat:@"plmn_pref_%@", slot]] ?: @"auto";
+    NSString *plmnBtnTitle = [NSString stringWithFormat:@"PLMN 归属域：%@（电话打不通时切换）", [curPlmn isEqualToString:@"auto"] ? @"自动" : curPlmn];
+    [a addAction:[UIAlertAction actionWithTitle:plmnBtnTitle style:UIAlertActionStyleDefault handler:^(UIAlertAction * _) {
+        ViewController *s = ws;
+        if (!s) return;
+        [s onChoosePLMNForSlot:slot anchorView:sender];
+    }]];
     [a addAction:[UIAlertAction actionWithTitle:@"取消" style:UIAlertActionStyleCancel handler:nil]];
     a.popoverPresentationController.sourceView = sender;
     a.popoverPresentationController.sourceRect = sender.bounds;
+    [self presentViewController:a animated:YES completion:nil];
+}
+
+- (void)onChoosePLMNForSlot:(NSString *)slot anchorView:(UIView *)anchor {
+    NSString *curPlmn = [[NSUserDefaults standardUserDefaults] stringForKey:[NSString stringWithFormat:@"plmn_pref_%@", slot]] ?: @"auto";
+    NSString *cType = [eng normalizeCarrierType:[self manualTypeForSlot:slot] forSlot:slot];
+    UIAlertController *a = [UIAlertController alertControllerWithTitle:@"选择 PLMN 归属域（影响打电话 IMS 注册）"
+                                                              message:@"默认“自动”由系统按 SIM 卡真实 IMSI 匹配。若开启后能上网但打不了电话，可切换 PLMN 写入后重启测试。"
+                                                       preferredStyle:UIAlertControllerStyleActionSheet];
+    __weak typeof(self) ws = self;
+
+    // Build entries: @[title, plmnValue, carrierType]
+    NSMutableArray *entries = [NSMutableArray array];
+    if ([cType isEqualToString:@"unicom"]) {
+        [entries addObject:@[@"自动（跟随 SIM 归属域）", @"auto", @"unicom"]];
+        [entries addObject:@[@"46001（联通常用归属）", @"46001", @"unicom"]];
+        [entries addObject:@[@"46009（09 号段/部分卡）", @"46009", @"unicom"]];
+        [entries addObject:@[@"46006", @"46006", @"unicom"]];
+        [entries addObject:@[@"46010", @"46010", @"unicom"]];
+    } else if ([cType isEqualToString:@"cmcc"]) {
+        [entries addObject:@[@"自动（官方默认 mnc000）", @"auto", @"cmcc"]];
+        [entries addObject:@[@"46000", @"46000", @"cmcc"]];
+        [entries addObject:@[@"46002", @"46002", @"cmcc"]];
+        [entries addObject:@[@"46008", @"46008", @"cmcc"]];
+        [entries addObject:@[@"46007", @"46007", @"cmcc"]];
+    } else if ([cType isEqualToString:@"telecom"]) {
+        [entries addObject:@[@"自动（官方默认 mnc011）", @"auto", @"telecom"]];
+        [entries addObject:@[@"46011", @"46011", @"telecom"]];
+        [entries addObject:@[@"46003", @"46003", @"telecom"]];
+        [entries addObject:@[@"46005", @"46005", @"telecom"]];
+    } else if ([cType isEqualToString:@"cbn"]) {
+        [entries addObject:@[@"46015（广电固定 PLMN，无需切换）", @"auto", @"cbn"]];
+    } else {
+        [entries addObject:@[@"自动（跟随 SIM 默认）", @"auto", @""]];
+        [entries addObject:@[@"联通 46001", @"46001", @"unicom"]];
+        [entries addObject:@[@"联通 46009", @"46009", @"unicom"]];
+        [entries addObject:@[@"移动 46000", @"46000", @"cmcc"]];
+        [entries addObject:@[@"移动 46002", @"46002", @"cmcc"]];
+        [entries addObject:@[@"移动 46008", @"46008", @"cmcc"]];
+        [entries addObject:@[@"电信 46011", @"46011", @"telecom"]];
+    }
+
+    for (NSArray *e in entries) {
+        NSString *val = e[1];
+        NSString *baseTitle = e[0];
+        NSString *display = [val isEqualToString:curPlmn] ? [NSString stringWithFormat:@"%@  ✓", baseTitle] : baseTitle;
+        [a addAction:[UIAlertAction actionWithTitle:display style:UIAlertActionStyleDefault handler:^(UIAlertAction * _) {
+            ViewController *s = ws;
+            if (!s) return;
+            [[NSUserDefaults standardUserDefaults] setObject:val forKey:[NSString stringWithFormat:@"plmn_pref_%@", slot]];
+            // 若选了具体 PLMN 且当前手动指定了另一家运营商，联动把运营商改到对应家（自动识别时不动 manualType，因该码本身会被 auto 识别）
+            NSString *mType = [s manualTypeForSlot:slot];
+            NSString *curTypeNow = [s->eng normalizeCarrierType:mType forSlot:slot];
+            if (![val isEqualToString:@"auto"] && [(NSString *)e[2] length] > 0 && [mType length] && ![curTypeNow isEqualToString:e[2]]) {
+                [s setManualType:e[2] forSlot:slot];
+            }
+            [[NSUserDefaults standardUserDefaults] synchronize];
+            dispatch_async(s->workQueue, ^{
+                ViewController *s2 = ws;
+                if (!s2) return;
+                [s2 refreshBothSlotsReadOnly];
+            });
+            NSString *tipMsg = [val isEqualToString:@"auto"]
+                ? @"已恢复为「自动」归属域。若需要生效，请点「开启 5G/5GA」写入并关机重启。"
+                : [NSString stringWithFormat:@"已保存 PLMN %@ 并自动对齐 IMS 归属域。请点击「开启 5G/5GA」重新写入，写入完成后【手动关机再开机】测试打电话。", val];
+            [s showAlert:@"PLMN 设置已保存" msg:tipMsg];
+        }]];
+    }
+    [a addAction:[UIAlertAction actionWithTitle:@"取消" style:UIAlertActionStyleCancel handler:nil]];
+    a.popoverPresentationController.sourceView = anchor ?: self.view;
+    a.popoverPresentationController.sourceRect = anchor ? anchor.bounds : self.view.bounds;
     [self presentViewController:a animated:YES completion:nil];
 }
 
@@ -1067,16 +1157,20 @@ static UIButton *MKBtn(NSString *title, UIColor *bg, UIColor *fg, CGFloat radius
         "• 第一步：设置 → 蜂窝网络 → 点那张卡 → 关闭再打开「启用此号码」。\n"
         "• 第二步：设置 → 蜂窝网络 → SIM 卡应用程序（卡贴菜单）→ 点一次「重启 SIM 卡」，等待 10～20 秒。\n"
         "• 仍不行：回来点对应卡片的「恢复配置」，关机重启还原官方配置。\n\n"
-        "## 5. 四家运营商方案与安全说明\n"
+        "## 5. 能上网但打不了电话（VoLTE / VoNR）怎么办？\n"
+        "• 原理：上网和打电话是两套通道。打电话需要先注册到运营商的 IMS 语音核心网，IMS 归属域与 PLMN（如联通 46001/46009、移动 46000/46002/46008）绑定。若写入的 IMS 归属域与你 SIM 卡真实归属不一致，就会出现能上网但打不了电话。\n"
+        "• 解决办法：先点本卡右上角「更改」→「PLMN 归属域」。默认选「自动」（由系统按 SIM 卡真实 IMSI 匹配，多数卡适用）；若仍打不了，手动切换具体 PLMN（例如 46009 与 46001 互换测试，移动换 46002 / 46008 / 46000），选好后点「开启 5G/5GA」重新写入，再【关机重启】测试通话。\n"
+        "• 也请确认：该号码本身已开通 VoLTE 高清通话业务，卡贴解锁处于正常状态。\n\n"
+        "## 6. 四家运营商方案与安全说明\n"
         "• 广电：沿用已验证的官方 6.2.162 PRI + 广电官方配置流程。\n"
         "• 移动 / 联通 / 电信：统一使用各运营商官方 74.0.2 完整参数（保留官方 IMS 信令参数），写入官方配套 PRI，73.0 与 74.0.2 保持一致，且保持原生运营商包软链指向。\n"
         "• 所有写入前都会自动备份原文件；任何一步写入失败会自动回滚到写入前状态。\n"
         "• 「恢复配置」只还原当前这一张卡的软链与配置文件，不会把另一张卡的配置内容回滚掉（公共目录写入权限会恢复原生状态）。\n\n"
-        "## 6. 卡贴菜单改不动配置？\n"
+        "## 7. 卡贴菜单改不动配置？\n"
         "开启后会开启目录防回写锁（防止系统 OTA 把 5GA 刷掉）。如果要用卡贴菜单切运营商或重新解锁，先在本 App 对那张卡点「恢复配置」，再进卡贴菜单操作。\n\n"
-        "## 7. 签名到期了，5GA 会失效吗？\n"
+        "## 8. 签名到期了，5GA 会失效吗？\n"
         "不会。配置已经写进手机系统运营商目录，App 过期打不开也不影响 5G/5GA。只有想重新写入或恢复时，才需要用新签名重新安装（同包名覆盖安装，原备份不丢）。\n\n"
-        "## 8. 怎么用数据线连电脑把日志发给作者？\n"
+        "## 9. 怎么用数据线连电脑把日志发给作者？\n"
         "1. 数据线连接手机与电脑，手机上点「信任此电脑」。\n"
         "2. 把本 App 打开放在前台（屏幕保持点亮，不要切后台）。App 会把每一步写入日志实时写入 engine_log.txt，并响应电脑发来的诊断指令。\n"
         "3. 告诉作者「已插上线」，作者可直接读取日志与快照文件。\n"
